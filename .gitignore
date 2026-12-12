@@ -1,0 +1,5 @@
+index.backup.html
+test_shots/
+__pycache__/
+*.tmp.js
+.DS_Store
