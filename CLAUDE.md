@@ -130,6 +130,26 @@ python update_network.py history index.html 通車順序.txt          # 加 --dr
   - 地圖放大到中等時，本期新開的站全標
   - 再放大，所有已通車的站全標
 
+## 匯出影片（路網發展分頁的「匯出影片」按鈕）
+
+- 做法移植自使用者的「台灣旅遊護照」專案 `js/video.js`。踩過的坑都寫在程式開頭的註解裡，改之前先讀：
+  - WebCodecs 逐格編碼，自製 MP4 封裝
+  - 自己轉 BT.709 有限範圍
+  - 靜止畫面只編一張並標停留時間
+  - 不支援 WebCodecs 才退回 MediaRecorder 即時錄
+- 影片畫在不在畫面上的 canvas，地圖不會跟著動。
+  - 畫法在 `vDraw()`，站點狀態和畫面共用 `hState()`。
+  - 線條樣式要另外實作 `H_STYLES[x].paint`。**新增樣式時 `draw`（SVG）和 `paint`（canvas）兩個都要寫。**
+- 影片用目前選的樣式、播放方式、速度、語言和各顯示開關。尺寸有三種：橫式 1920×1080、直式 1080×1920、方形 1080×1080。
+- 時間軸：
+  - 路線生長時固定 30fps
+  - 每段生長後停 0.5 秒，每期結束停 1 秒，片尾停 3 秒
+  - 1× 速度約 2 分鐘
+- 完成後要再按一次「分享／儲存」：手機的分享選單必須由剛點過的按鈕開。不能分享時改成下載。
+- claude.ai 的 artifact 預覽頁擋下載，那裡無法拿到影片。
+- 本機驗證方式：用 Playwright 按下按鈕、接住下載，再用 ffprobe 檢查 codec、尺寸、color_range=tv，並用 ffmpeg 抽幾張畫面來看。
+  - 測試用的 Chromium 不支援 H.264 quantizer，所以走的是位元率路徑。quantizer 路徑還沒實測。
+
 ## 測試
 
 ```bash
@@ -157,7 +177,7 @@ python test_page.py index.html test_shots
 
 - [ ] **路網發展動畫**：branch `feature/history-animation` 已填入 10 期通車順序，等 Muse 做手機驗收、使用者驗收，通過後合併進 `main`。
   - 已定案：網站第四個分頁；可以分段通車；期名自動顯示「第 N 期路網」；台北捷運式站點；圖例和說明放在空白角落
-  - 匯出影片：做網頁上的按鈕，做法參考使用者的「台灣旅遊護照」專案（WebCodecs 逐格編碼＋自製 MP4 封裝）
+  - 匯出影片：已做（見下方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
 - [ ] 黃線、開南線的快車停靠站（緩急分離）
 - [ ] JourneyMap 區間距離（存到 `dist`）
 - [ ] 部分路線的正式線名與代號

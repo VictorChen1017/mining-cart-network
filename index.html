@@ -157,6 +157,14 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
 .hctl select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px}
 .hopt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-height:44px;cursor:pointer}
 .hopt input{width:18px;height:18px;accent-color:var(--red)}
+.hvid{margin-top:8px}
+.hvid button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:15px;cursor:pointer;color:var(--ink)}
+#hVidGo,#hVidShare{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#hVidGo:disabled{opacity:.5}
+#hVidBox{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.hvn{margin:0 0 8px;font-size:13px;color:var(--mute)}
+.hvr{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#hVidMsg{margin:8px 0 0;font-size:14px;min-height:1.4em}
 .hopts{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center}
 .hsel{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
 .hsel select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px;color:var(--ink)}
@@ -203,6 +211,16 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
         <label class="hopt"><input type="checkbox" id="hDescOn" checked><span data-t="hDescL">顯示說明</span></label>
         <label class="hsel"><span data-t="hStyleL">樣式</span><select id="hStyle"></select></label>
         <label class="hsel"><span data-t="hModeL">播放方式</span><select id="hMode"><option value="seq" data-t="hModeSeq">逐條通車</option><option value="all" data-t="hModeAll">同期同時</option></select></label>
+      </div>
+      <div class="hvid">
+        <button type="button" id="hVidBtn" data-t="hVid">匯出影片</button>
+        <div id="hVidBox" hidden>
+          <p class="hvn" data-t="hVidNote">影片會用目前的樣式、播放方式、速度、語言和顯示開關。</p>
+          <div class="hvr"><label class="hsel"><span data-t="hVidSize">尺寸</span><select id="hVidSize"><option value="1920x1080" data-t="hVidLand">橫式 1920×1080</option><option value="1080x1920" data-t="hVidPort">直式 1080×1920</option><option value="1080x1080" data-t="hVidSq">方形 1080×1080</option></select></label>
+          <button type="button" id="hVidGo" data-t="hVidGo">產生影片</button><button type="button" id="hVidCancel" hidden data-t="hVidCancel">取消</button>
+          <button type="button" id="hVidShare" hidden data-t="hVidShare">分享／儲存</button></div>
+          <p id="hVidMsg" aria-live="polite"></p>
+        </div>
       </div>
     </div>
     <aside class="hpanel" id="hPanel" aria-live="polite"></aside>
@@ -310,7 +328,11 @@ try { lang = localStorage.getItem('lang') || (navigator.language.startsWith('zh'
 const T = {
   zh: {title: '礦車實驗 路網', navRoute: '轉乘查詢', navLines: '路線圖', navStations: '車站索引', navHistory: '路網發展',
     histH: '路網發展', histSub: '依通車順序，看路網一期一期長出來。可以拖曳、縮放地圖。', hGhost: '顯示未通車路線', hEmpty: '還沒有通車順序資料。',
-    hStage: n => `第 ${n} 期路網`, hOf: n => `／共 ${n} 期`, hAll: '全線通車', hTotal: (a, b) => `累計 <b>${a}</b> 條路線・<b>${b}</b> 站`, hPlayL: '播放', hPause: '暫停', hStyleL: '樣式', hModeL: '播放方式', hModeSeq: '逐條通車', hModeAll: '同期同時', hLabelsL: '顯示站名', hLegendL: '顯示圖例', hDescL: '顯示說明', hExt: n => `延伸 ${n} 站`, hJoin: n => n ? `接通，新增 ${n} 站` : '接通', hNew: n => `新路段 ${n} 站`, hAllNow: n => `本期 ${n} 段同時通車`, hReady: '按 ▶ 開始播放',
+    hStage: n => `第 ${n} 期路網`, hOf: n => `／共 ${n} 期`, hAll: '全線通車', hTotal: (a, b) => `累計 <b>${a}</b> 條路線・<b>${b}</b> 站`, hPlayL: '播放', hPause: '暫停', hStyleL: '樣式', hModeL: '播放方式', hModeSeq: '逐條通車', hModeAll: '同期同時', hLabelsL: '顯示站名', hLegendL: '顯示圖例', hDescL: '顯示說明',
+    hVid: '匯出影片', hVidNote: '影片會用目前的樣式、播放方式、速度、語言和顯示開關。', hVidSize: '尺寸', hVidLand: '橫式 1920×1080', hVidPort: '直式 1080×1920', hVidSq: '方形 1080×1080',
+    hVidGo: '產生影片', hVidCancel: '取消', hVidShare: '分享／儲存', hVidNo: '這個瀏覽器不能產生影片，請改用新版的 Chrome、Edge 或 Safari。',
+    hVidRec: '這個瀏覽器只能即時錄製：錄製時請不要切換分頁或 App。', hVidProg: (n, N, s) => `產生中：第 ${n} / ${N} 格・已花 ${s} 秒`,
+    hVidDone: (mb, s, x) => `完成：${x}，約 ${s} 秒、${mb} MB。按「分享／儲存」取得影片。`, hVidCanceled: '已取消。', hVidFail: e => `產生失敗：${e}`, hVidName: '礦車實驗路網發展', hExt: n => `延伸 ${n} 站`, hJoin: n => n ? `接通，新增 ${n} 站` : '接通', hNew: n => `新路段 ${n} 站`, hAllNow: n => `本期 ${n} 段同時通車`, hReady: '按 ▶ 開始播放',
     stats: (a, b, c) => `${a} 條路線・${b} 站・${c} 個轉乘站`, foot: s => `資料來源：${s}。距離、快車停靠站與部分正式線名待補。`,
     routeH: '轉乘查詢', routeNote: '點選起點、終點，可以打字搜尋或在路網圖上選站。距離資料尚未建立，目前以「經過站數」估算。',
     routeNoteDist: '點選起點、終點選站。時間依 JourneyMap 距離與各系統車速估算。',
@@ -329,7 +351,11 @@ const T = {
     setFrom: '設為起點', setTo: '設為終點', mkFrom: '起', mkTo: '迄', auto: ''},
   en: {title: 'Minecart Lab Rail Network', navRoute: 'Route', navLines: 'Lines', navStations: 'Stations', navHistory: 'History',
     histH: 'Network history', histSub: 'Watch the network grow, phase by phase. Drag or zoom the map.', hGhost: 'Show future lines', hEmpty: 'No opening order yet.',
-    hStage: n => `Phase ${n}`, hOf: n => ` of ${n}`, hAll: 'Entire line', hTotal: (a, b) => `<b>${a}</b> lines · <b>${b}</b> stations so far`, hPlayL: 'Play', hPause: 'Pause', hStyleL: 'Style', hModeL: 'Playback', hModeSeq: 'One segment at a time', hModeAll: 'Whole phase at once', hLabelsL: 'Station names', hLegendL: 'Legend', hDescL: 'Background notes', hExt: n => `extended by ${n} station${n === 1 ? '' : 's'}`, hJoin: n => n ? `linked up, ${n} new station${n === 1 ? '' : 's'}` : 'linked up', hNew: n => `new section, ${n} stations`, hAllNow: n => `${n} section${n === 1 ? '' : 's'} open together`, hReady: 'Press ▶ to play',
+    hStage: n => `Phase ${n}`, hOf: n => ` of ${n}`, hAll: 'Entire line', hTotal: (a, b) => `<b>${a}</b> lines · <b>${b}</b> stations so far`, hPlayL: 'Play', hPause: 'Pause', hStyleL: 'Style', hModeL: 'Playback', hModeSeq: 'One segment at a time', hModeAll: 'Whole phase at once', hLabelsL: 'Station names', hLegendL: 'Legend', hDescL: 'Background notes',
+    hVid: 'Export video', hVidNote: 'The video uses the current style, playback, speed, language and display options.', hVidSize: 'Size', hVidLand: 'Landscape 1920×1080', hVidPort: 'Portrait 1080×1920', hVidSq: 'Square 1080×1080',
+    hVidGo: 'Make video', hVidCancel: 'Cancel', hVidShare: 'Share / save', hVidNo: 'This browser can’t make videos. Try a recent Chrome, Edge or Safari.',
+    hVidRec: 'This browser can only record in real time. Stay on this tab until it finishes.', hVidProg: (n, N, s) => `Rendering frame ${n} of ${N} · ${s}s elapsed`,
+    hVidDone: (mb, s, x) => `Done: ${x}, about ${s}s, ${mb} MB. Tap “Share / save” to get it.`, hVidCanceled: 'Cancelled.', hVidFail: e => `Couldn’t make the video: ${e}`, hVidName: 'MinecartLab_network_history', hExt: n => `extended by ${n} station${n === 1 ? '' : 's'}`, hJoin: n => n ? `linked up, ${n} new station${n === 1 ? '' : 's'}` : 'linked up', hNew: n => `new section, ${n} stations`, hAllNow: n => `${n} section${n === 1 ? '' : 's'} open together`, hReady: 'Press ▶ to play',
     stats: (a, b, c) => `${a} lines · ${b} stations · ${c} interchanges`, foot: s => `Data: ${s}. Distances, express stops and some line names are pending. * = provisional romanization.`,
     routeH: 'Route planner', routeNote: 'Tap From and To to pick a station by name or on the network map. Distances are not in yet, so routes are compared by number of stops.',
     routeNoteDist: 'Tap From and To to pick stations. Times use JourneyMap distances and line speeds.',
@@ -850,13 +876,16 @@ const hD = (c, upto) => {                                        // 折線截到
   }
   return s;
 };
-/* 線條樣式。要加新樣式就在這裡加一項：zh/en 是選單名稱，draw(路線, d, 線寬, 是否本期) 回傳 SVG */
+/* 線條樣式。要加新樣式就在這裡加一項：zh/en 是選單名稱，draw(路線, d, 線寬, 是否本期) 回傳 SVG；
+   paint(stroke, 路線, 線寬, 是否本期) 是匯出影片用的 canvas 畫法，stroke(顏色, 寬, 透明度, 虛線) 畫目前這條路段 */
 const hLn = (d, c, w, x = '') => `<path d="${d}" vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="${c}" stroke-width="${w}" ${x}/>`;
 const hHsr = (l, d, w) => l.system === 'hsr' ? hLn(d, '#fff', w * 0.5, 'stroke-dasharray="6 6"') : '';
 const H_STYLES = {
-  flat: {zh: '平面', en: 'Flat', draw: (l, d, w) => hLn(d, l.color, w) + hHsr(l, d, w)},
+  flat: {zh: '平面', en: 'Flat', draw: (l, d, w) => hLn(d, l.color, w) + hHsr(l, d, w),
+    paint: (st, l, w) => { st(l.color, w); if (l.system === 'hsr') st('#fff', w * 0.5, 1, [w * 1.2, w * 1.2]); }},
   glass: {zh: '半透明', en: 'Translucent', draw: (l, d, w, cur) =>
-    (cur ? hLn(d, l.color, w + 10, 'opacity=".3"') : '') + (light(l.color) ? hLn(d, 'rgba(0,0,0,.3)', w + 1.5) : '') + hLn(d, l.color, w) + hHsr(l, d, w)}
+    (cur ? hLn(d, l.color, w + 10, 'opacity=".3"') : '') + (light(l.color) ? hLn(d, 'rgba(0,0,0,.3)', w + 1.5) : '') + hLn(d, l.color, w) + hHsr(l, d, w),
+    paint: (st, l, w, cur) => { if (cur) st(l.color, w * 3, 0.3); if (light(l.color)) st('rgba(0,0,0,.3)', w + 2); st(l.color, w); if (l.system === 'hsr') st('#fff', w * 0.5, 1, [w * 1.2, w * 1.2]); }}
 };
 const H_GROW = 1100, H_PAUSE = 500;                              // 逐條通車：每段長線 1.1 秒、停留 0.5 秒
 hx.style = 'flat'; hx.mode = 'seq'; hx.labels = true; hx.legend = true; hx.descOn = true; hx.curChain = -1;
@@ -1023,6 +1052,341 @@ const hUp = e => hpts.delete(e.pointerId);
 hsvg.addEventListener('pointerup', hUp); hsvg.addEventListener('pointercancel', hUp);
 hsvg.addEventListener('wheel', e => { e.preventDefault(); hZoom(e.clientX, e.clientY, e.deltaY < 0 ? 1.25 : 0.8); }, {passive: false});
 function hEnter() { hBuild(); hApply(); }
+
+/* ---------- 匯出影片：引擎 ----------
+   改寫自使用者「台灣旅遊護照」專案的 js/video.js（2026-11-27，跨平台踩過的坑見該專案 docs/devlog/records/2026-11-27-04-影片匯出跨平台.md）：
+   - WebCodecs 逐格編碼，每張自己標 timestamp／duration，裝置卡頓不會錄進影片；不支援才退回 MediaRecorder
+   - 自己寫 MP4 封裝（不用外部套件，維持單一 HTML 檔）
+   - 自己把 RGBA 轉成 BT.709 有限範圍 I420，MP4 寫 colr 標記（交給編碼器自己轉，Windows 會偏青偏淡）
+   - 能用固定畫質（quantizer QP 18）就用；不行才用位元率 30 Mbps，framerate 給實際平均影格率
+   - 靜止的畫面只編一張、直接標停留時間（可變影格率），停超過 1 秒每秒補一張；至少每 2 秒一個關鍵格
+   - 讓出執行緒用 MessageChannel（背景分頁 setTimeout 會被放慢）；等編碼器用 dequeue 事件＋100 毫秒保險 */
+const V_FPS = 30, V_MAX_HOLD = 1000000, V_KEY = 2000000, V_QP = 18, V_BITRATE = 30000000;
+const V_AVC = ['avc1.64002a', 'avc1.640032', 'avc1.640033', 'avc1.640028', 'avc1.4d002a', 'avc1.42002a'];
+const V_MIMES = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+const V_COLOR = {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false};
+const vCfg = (codec, width, height, framerate = V_FPS, quantizer = false) => ({codec, width, height, framerate, ...(quantizer ? {bitrateMode: 'quantizer'} : {bitrate: V_BITRATE}), avc: {format: 'avc'}});
+async function videoSupport(width, height) {
+  if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+    for (const q of [true, false]) for (const codec of V_AVC) {
+      try { if ((await VideoEncoder.isConfigSupported(vCfg(codec, width, height, V_FPS, q))).supported) return {engine: 'webcodecs', ext: 'mp4', codec, quantizer: q}; } catch (e) {}
+    }
+  }
+  if (typeof MediaRecorder !== 'undefined' && HTMLCanvasElement.prototype.captureStream) {
+    const mime = V_MIMES.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } });
+    if (mime) return {engine: 'recorder', ext: mime.startsWith('video/mp4') ? 'mp4' : 'webm', mime};
+  }
+  return null;
+}
+const vYield = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+const vDequeued = enc => 'ondequeue' in enc ? new Promise(r => { enc.addEventListener('dequeue', r, {once: true}); setTimeout(r, 100); }) : vYield();
+function makeVideo(fmt, o) { return fmt.engine === 'webcodecs' ? vEncode(fmt, o) : vRecord(fmt, o); }
+async function vEncode(fmt, {width, height, count, holdMs, draw, onProgress, signal}) {
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext('2d', {willReadFrequently: true}), mp4 = new Mp4Writer(width, height);
+  let failed = null;
+  const enc = new VideoEncoder({output: (chunk, meta) => mp4.add(chunk, meta), error: e => { failed = e; }});
+  const ends = []; let t = 0;
+  for (let i = 0; i < count; i++) { t += holdMs(i); ends.push(Math.round(t * 1000)); }
+  let pics = 0; ends.forEach((e, i) => { pics += Math.ceil((e - (i ? ends[i - 1] : 0)) / V_MAX_HOLD); });
+  const fps = Math.max(1, Math.min(V_FPS, pics / (ends[count - 1] / 1e6)));
+  enc.configure(vCfg(fmt.codec, width, height, fps, fmt.quantizer));
+  const yuv = new Uint8Array(width * height * 3 / 2), opts = key => fmt.quantizer ? {keyFrame: key, avc: {quantizer: V_QP}} : {keyFrame: key};
+  let start = 0, lastKey = -Infinity;
+  try {
+    for (let i = 0; i < count; i++) {
+      if (signal && signal.aborted) throw new DOMException('cancel', 'AbortError');
+      if (failed) throw failed;
+      draw(ctx, i);
+      rgbaToI420(ctx.getImageData(0, 0, width, height).data, width, height, yuv);
+      const base = new VideoFrame(yuv, {format: 'I420', codedWidth: width, codedHeight: height, timestamp: 0, colorSpace: V_COLOR});
+      for (let ts = start; ts < ends[i]; ts += V_MAX_HOLD) {
+        const dur = Math.min(V_MAX_HOLD, ends[i] - ts);
+        while (enc.encodeQueueSize > 4 && !failed) await vDequeued(enc);
+        const f = new VideoFrame(base, {timestamp: ts, duration: dur}), key = ts - lastKey >= V_KEY;
+        if (key) lastKey = ts;
+        enc.encode(f, opts(key)); f.close();
+      }
+      base.close(); start = ends[i];
+      if (onProgress) onProgress(start / ends[count - 1], i + 1);
+      await vYield();
+    }
+    await enc.flush();
+    if (failed) throw failed;
+  } finally { if (enc.state !== 'closed') enc.close(); }
+  return {blob: mp4.finish(ends[count - 1]), ext: 'mp4'};
+}
+function rgbaToI420(px, w, h, out) {                             // BT.709 有限範圍；寬高要偶數
+  const ySize = w * h, cw = w >> 1, U = ySize, V = ySize + (ySize >> 2);
+  const YR = Math.round(0.2126 * 219 / 255 * 65536), YG = Math.round(0.7152 * 219 / 255 * 65536), YB = Math.round(0.0722 * 219 / 255 * 65536);
+  const k = 224 / 255 * 65536, UR = Math.round(-0.1146 * k), UG = Math.round(-0.3854 * k), UB = Math.round(0.5 * k);
+  const VR = Math.round(0.5 * k), VG = Math.round(-0.4542 * k), VB = Math.round(-0.0458 * k);
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+    let r = 0, g = 0, b = 0;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      const p = (y + dy) * w + x + dx, q = p * 4, R = px[q], G = px[q + 1], B = px[q + 2];
+      out[p] = 16 + ((YR * R + YG * G + YB * B + 32768) >> 16); r += R; g += G; b += B;
+    }
+    const c = (y >> 1) * cw + (x >> 1);
+    out[U + c] = 128 + ((UR * r + UG * g + UB * b + 131072) >> 18);
+    out[V + c] = 128 + ((VR * r + VG * g + VB * b + 131072) >> 18);
+  }
+}
+class Mp4Writer {                                                // 一軌 H.264、可變影格率、moov 在前
+  constructor(w, h) { this.w = w; this.h = h; this.scale = 90000; this.samples = []; this.times = []; this.keys = []; this.avcC = null; }
+  add(chunk, meta) {
+    if (!this.avcC && meta && meta.decoderConfig && meta.decoderConfig.description) {
+      const d = meta.decoderConfig.description;
+      this.avcC = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice();
+    }
+    const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+    this.samples.push(data); this.times.push(chunk.timestamp);
+    if (chunk.type === 'key') this.keys.push(this.samples.length);
+  }
+  finish(endUs) {
+    if (!this.avcC) throw new Error('no H.264 config');
+    const tick = us => Math.round(us * this.scale / 1e6), at = [...this.times.map(tick), tick(endUs)];
+    this.durs = this.times.map((_, i) => Math.max(1, at[i + 1] - at[i]));
+    const dur = this.durs.reduce((a, b) => a + b, 0), mdatSize = 8 + this.samples.reduce((a, s) => a + s.length, 0);
+    const ftyp = mBox('ftyp', mStr('isom'), mU32(512), mStr('isom'), mStr('iso2'), mStr('avc1'), mStr('mp41'));
+    const moov = off => mBox('moov', this.mvhd(dur), this.trak(dur, off)), offset = ftyp.length + moov(0).length + 8;
+    const head = new Uint8Array(8); new DataView(head.buffer).setUint32(0, mdatSize); head.set(mStr('mdat'), 4);
+    return new Blob([ftyp, moov(offset), head, ...this.samples], {type: 'video/mp4'});
+  }
+  mvhd(dur) { return mFull('mvhd', 0, 0, mU32(0), mU32(0), mU32(this.scale), mU32(dur), mU32(0x00010000), mU16(0x0100), mZ(10), M_MATRIX, mZ(24), mU32(2)); }
+  trak(dur, off) {
+    const {w, h} = this, n = this.samples.length;
+    const tkhd = mFull('tkhd', 0, 3, mU32(0), mU32(0), mU32(1), mZ(4), mU32(dur), mZ(8), mU16(0), mU16(0), mU16(0), mZ(2), M_MATRIX, mU32(w << 16), mU32(h << 16));
+    const mdhd = mFull('mdhd', 0, 0, mU32(0), mU32(0), mU32(this.scale), mU32(dur), mU16(0x55c4), mU16(0));
+    const hdlr = mFull('hdlr', 0, 0, mU32(0), mStr('vide'), mZ(12), mStr('VideoHandler\0'));
+    const vmhd = mFull('vmhd', 0, 1, mZ(8)), dinf = mBox('dinf', mFull('dref', 0, 0, mU32(1), mFull('url ', 0, 1)));
+    const avc1 = mBox('avc1', mZ(6), mU16(1), mZ(16), mU16(w), mU16(h), mU32(0x00480000), mU32(0x00480000), mZ(4), mU16(1), mZ(32), mU16(0x18), mU16(0xffff),
+      mBox('avcC', this.avcC), mBox('colr', mStr('nclx'), mU16(1), mU16(1), mU16(1), new Uint8Array([0])));
+    const stbl = mBox('stbl', mFull('stsd', 0, 0, mU32(1), avc1), mFull('stts', 0, 0, ...mStts(this.durs)),
+      mFull('stss', 0, 0, mU32(this.keys.length), ...this.keys.map(mU32)), mFull('stsc', 0, 0, mU32(1), mU32(1), mU32(n), mU32(1)),
+      mFull('stsz', 0, 0, mU32(0), mU32(n), ...this.samples.map(s => mU32(s.length))), mFull('stco', 0, 0, mU32(1), mU32(off)));
+    return mBox('trak', tkhd, mBox('mdia', mdhd, hdlr, mBox('minf', vmhd, dinf, stbl)));
+  }
+}
+function mStts(durs) { const runs = []; for (const d of durs) { const l = runs[runs.length - 1]; if (l && l[1] === d) l[0]++; else runs.push([1, d]); } return [mU32(runs.length), ...runs.flatMap(([c, d]) => [mU32(c), mU32(d)])]; }
+function mU32(v) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v >>> 0); return b; }
+function mU16(v) { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v); return b; }
+function mZ(n) { return new Uint8Array(n); }
+function mStr(s) { return Uint8Array.from(s, c => c.charCodeAt(0)); }
+function mCat(...ps) { const o = new Uint8Array(ps.reduce((a, p) => a + p.length, 0)); let i = 0; for (const p of ps) { o.set(p, i); i += p.length; } return o; }
+function mBox(type, ...ps) { const body = mCat(...ps); return mCat(mU32(8 + body.length), mStr(type), body); }
+function mFull(type, v, f, ...ps) { return mBox(type, mU32((v << 24) | f), ...ps); }
+const M_MATRIX = mCat(...[0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].map(mU32));
+async function vRecord(fmt, {width, height, count, holdMs, draw, onProgress, signal}) {   // 不支援 WebCodecs 時即時錄
+  const out = document.createElement('canvas'); out.width = width; out.height = height; const octx = out.getContext('2d');
+  const frame = document.createElement('canvas'); frame.width = width; frame.height = height; const fctx = frame.getContext('2d');
+  const total = Array.from({length: count}, (_, i) => holdMs(i)).reduce((a, b) => a + b, 0);
+  draw(fctx, 0); octx.drawImage(frame, 0, 0);
+  const stream = out.captureStream(V_FPS), rec = new MediaRecorder(stream, {mimeType: fmt.mime, videoBitsPerSecond: V_BITRATE}), chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => { rec.onstop = r; }); rec.start(1000);
+  let pump = 0;
+  try {
+    pump = setInterval(() => octx.drawImage(frame, 0, 0), 1000 / V_FPS);
+    const t0 = performance.now(); let end = 0;
+    for (let i = 0; i < count; i++) {
+      if (signal && signal.aborted) throw new DOMException('cancel', 'AbortError');
+      if (i > 0) { draw(fctx, i); octx.drawImage(frame, 0, 0); }
+      end += holdMs(i);
+      await new Promise((res, rej) => { const tm = setTimeout(res, Math.max(0, t0 + end - performance.now())); if (signal) signal.addEventListener('abort', () => { clearTimeout(tm); rej(new DOMException('cancel', 'AbortError')); }, {once: true}); });
+      if (onProgress) onProgress(end / total, i + 1);
+    }
+  } finally { clearInterval(pump); if (rec.state !== 'inactive') rec.stop(); await stopped; stream.getTracks().forEach(t => t.stop()); }
+  return {blob: new Blob(chunks, {type: fmt.mime.split(';')[0]}), ext: fmt.ext};
+}
+
+/* ---------- 匯出影片：畫面與流程 ----------
+   畫在不在畫面上的 canvas（使用者看到的地圖不會動）；用目前的樣式、播放方式、速度、語言與顯示開關。
+   影格：路線在長的時候固定 30fps；停留（每段 0.5 秒、每期結束 1 秒、片尾 3 秒）只編一張並標停留時間。 */
+function vFrames() {
+  const sp = +document.getElementById('hSpeed').value || 1, F = [], step = 1000 / 30, seq = hx.mode === 'seq';
+  for (let i = 0; i < HS.length; i++) {
+    const K = (hx.chains[i] || []).length || 1;
+    F.push({i, p: 0, hold: (i ? 400 : 900) / sp});                // 換期：先讓新標題出現
+    if (seq) {
+      const slot = H_GROW + H_PAUSE, total = K * slot;
+      for (let j = 0; j < K; j++) {
+        const n = Math.max(2, Math.round(H_GROW / sp / step));
+        for (let f = 1; f <= n; f++) F.push({i, p: (j * slot + H_GROW * f / n) / total, hold: H_GROW / sp / n});
+        F.push({i, p: ((j + 1) * slot - 1) / total, hold: H_PAUSE / sp});
+      }
+    } else {
+      const n = Math.max(2, Math.round(1800 / sp / step));
+      for (let f = 1; f <= n; f++) F.push({i, p: f / n, hold: 1800 / sp / n});
+    }
+    F.push({i, p: 1, hold: (i === HS.length - 1 ? 3000 : 1000) / sp});
+  }
+  return F;
+}
+function vColors() {
+  const cs = el => getComputedStyle(el);
+  return {bg: cs(hbox).backgroundColor, ink: cs(document.body).color, mute: cs(document.querySelector('#history .sub')).color};
+}
+function vLayout(W, H) {
+  const sc = Math.min(W, H) / 1080, portrait = H > W * 1.2, f = hx.full;
+  const top = Math.round(150 * sc), bottom = Math.round((portrait ? 380 : 40) * sc), side = Math.round(40 * sc);
+  const aw = W - side * 2, ah = H - top - bottom, s = Math.min(aw / f.w, ah / f.h);
+  const ox = side + (aw - f.w * s) / 2 - f.x * s, oy = top + (ah - f.h * s) / 2 - f.y * s;
+  const lw = Math.max(4, 7 * sc);
+  hx.chains.flat().forEach(c => { c.sp = c.pts.map(([x, y]) => [ox + x * s, oy + y * s]); });
+  const P = {W, H, sc, portrait, top, bottom, s, ox, oy, lw, rivers: M.rivers.map(d => new Path2D(d)), ghost: M.lines.filter(([id]) => L[id]).map(([, d]) => new Path2D(d))};
+  P.corners = portrait ? null : vCorners(P);
+  return P;
+}
+function vCorners(P) {                                            // 圖例、說明放哪個角落：數線條取樣點，最空的給圖例
+  const {W, H, sc, top, s, ox, oy} = P, w = 620 * sc, h = 150 * sc, m = 30 * sc;
+  const cands = [['l', top], ['r', top], ['l', H - m - h], ['r', H - m - h]].map(([side, y]) => ({side, x: side === 'l' ? m : W - m - w, y}));
+  for (const c of cands) {
+    c.n = 0;
+    for (const pc of hx.pcs) for (let q = 0; q < pc.pts.length; q += 3) {
+      const X = ox + pc.pts[q][0] * s, Y = oy + pc.pts[q][1] * s;
+      if (X > c.x && X < c.x + w && Y > c.y && Y < c.y + h) c.n++;
+    }
+  }
+  return cands.sort((a, b) => a.n - b.n);
+}
+function vPts(c, upto) {
+  if (upto >= c.total) return c.sp;
+  const out = [c.sp[0]];
+  for (let i = 1; i < c.sp.length; i++) {
+    if (c.cum[i] <= upto) { out.push(c.sp[i]); continue; }
+    const r = (upto - c.cum[i - 1]) / (c.cum[i] - c.cum[i - 1] || 1), a = c.sp[i - 1], b = c.sp[i];
+    if (r > 0) out.push([a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r]);
+    break;
+  }
+  return out;
+}
+function vChain(ctx, P, c, upto, cur) {
+  const pts = vPts(c, upto); if (pts.length < 2) return;
+  const path = new Path2D(); path.moveTo(pts[0][0], pts[0][1]); for (let q = 1; q < pts.length; q++) path.lineTo(pts[q][0], pts[q][1]);
+  const st = (color, w, alpha = 1, dash = null) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.stroke(path); };
+  H_STYLES[hx.style].paint(st, L[c.line], P.lw, cur);
+  ctx.globalAlpha = 1; ctx.setLineDash([]);
+}
+const vFont = (px, w = 700) => `${w} ${px}px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif`;
+function vText(ctx, s, x, y, px, color, halo, w = 700, align = 'left') {
+  ctx.font = vFont(px, w); ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (halo) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = px * 0.3; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function vWrap(ctx, s, maxW) {                                    // 中文逐字、英文逐詞折行
+  const parts = /[㐀-鿿]/.test(s) ? [...s] : s.split(/(\s+)/), lines = [];
+  let cur = '';
+  for (const t of parts) { if (ctx.measureText(cur + t).width > maxW && cur.trim()) { lines.push(cur.trim()); cur = t.trimStart(); } else cur += t; }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+function vDraw(ctx, P, i, p, col) {
+  const {W, H, sc, s, ox, oy, lw} = P, S = hState(i, p, false);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.save(); ctx.setTransform(s, 0, 0, s, ox, oy);
+  ctx.strokeStyle = '#c3e5eb'; ctx.globalAlpha = 0.55; ctx.lineWidth = 28; P.rivers.forEach(r => ctx.stroke(r));
+  if (document.getElementById('hGhost').checked) { ctx.strokeStyle = col.mute; ctx.globalAlpha = 0.28; ctx.lineWidth = 2.2 * sc / s; P.ghost.forEach(g => ctx.stroke(g)); }
+  ctx.restore(); ctx.globalAlpha = 1;
+  S.done.forEach(c => vChain(ctx, P, c, Infinity, false));
+  S.cur.forEach((c, j) => { if (S.loc(j) > 0) vChain(ctx, P, c, S.upto(c), p < 1); });
+  const rn = lw * 0.32, rx = lw * 0.9, xf = [];                 // 站點：一般站小白點，轉乘站白底深色框
+  ctx.fillStyle = '#fff';
+  for (const [st, v] of S.open) {
+    const c = hCtr(st); if (!c) continue;
+    const X = ox + c[0] * s, Y = oy + c[1] * s;
+    if (v.lines.size > 1) xf.push([X, Y]); else { ctx.beginPath(); ctx.arc(X, Y, rn, 0, 7); ctx.fill(); }
+  }
+  ctx.strokeStyle = H_XFER_STROKE; ctx.lineWidth = lw * 0.38;
+  for (const [X, Y] of xf) { ctx.beginPath(); ctx.arc(X, Y, rx, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); }
+  if (hx.labels) for (const st of S.ends) {
+    const c = hCtr(st); if (!c || !S.open.has(st)) continue;
+    vText(ctx, sn(st), ox + c[0] * s + rx * 1.4, oy + c[1] * s - rx * 1.2, 22 * sc, col.ink, col.bg);
+  }
+  const stg = HS[i];                                              // 分期標題（最重要，放上方）
+  vText(ctx, t('hStage', stg.n), W / 2, P.top * 0.42, 60 * sc, col.ink, null, 700, 'center');
+  vText(ctx, `${t('title')} · ${t('histH')}`, W / 2, P.top * 0.8, 22 * sc, col.mute, null, 500, 'center');
+  const legend = hx.legend ? vLegend(S, p) : null, desc = hx.descOn ? (lang === 'en' ? stg.desc_en || stg.desc : stg.desc) : null;
+  const boxW = (P.portrait ? W - 80 * sc : 620 * sc);
+  const at = P.portrait ? [{x: 40 * sc, y: H - P.bottom + 10 * sc}, {x: 40 * sc, y: H - P.bottom + 90 * sc}] : P.corners;
+  let slot = 0;
+  let lh = 0; if (legend) lh = vLegendDraw(ctx, legend, at[slot++], sc, col, boxW) || 0;
+  if (P.portrait && lh) at[1] = {x: at[1].x, y: Math.max(at[1].y, at[0].y + lh + 20 * sc)};
+  if (desc) {
+    ctx.font = vFont(22 * sc, 500); const lines = vWrap(ctx, desc, boxW - 20 * sc), a = at[slot];
+    lines.slice(0, 3).forEach((ln, k) => vText(ctx, ln, a.x + (a.side === 'r' ? boxW : 0), a.y + 20 * sc + k * 32 * sc, 22 * sc, col.mute, col.bg, 500, a.side === 'r' ? 'right' : 'left'));
+  }
+}
+function vLegend(S, p) {
+  if (p <= 0) return null;
+  if (hx.mode !== 'seq') return {all: [...new Set(S.cur.map(c => c.line))]};
+  const c = S.cur[S.curChain < 0 ? S.cur.length - 1 : S.curChain]; if (!c) return null;
+  return {c, k: c.kind === 'ext' ? t('hExt', c.nNew) : c.kind === 'join' ? t('hJoin', c.nNew) : t('hNew', c.st.length)};
+}
+function vChip(ctx, id, x, y, sc) {                               // 圖例中的路線標籤：代號｜線名
+  const l = L[id], px = 22 * sc, txt = `${l.code}｜${lname(id)}`;
+  ctx.font = vFont(px, 700); const w = ctx.measureText(txt).width + 20 * sc, h = 36 * sc;
+  ctx.fillStyle = l.color; ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, 6 * sc); ctx.fill();
+  vText(ctx, txt, x + 10 * sc, y, px, ink(l.color), null);
+  return w;
+}
+function vLegendDraw(ctx, g, a, sc, col, boxW) {
+  const right = a.side === 'r', y = a.y + 20 * sc;
+  ctx.font = vFont(24 * sc, 700);
+  const parts = g.all ? [t('hAllNow', g.all.length)] : [`${sn(g.c.st[0][0])} → ${sn(g.c.st.at(-1)[0])}`, g.k];
+  const ids = g.all ? g.all : [g.c.line];
+  let w = 0; ids.forEach(id => { ctx.font = vFont(22 * sc, 700); w += ctx.measureText(`${L[id].code}｜${lname(id)}`).width + 30 * sc; });
+  ctx.font = vFont(24 * sc, 700); w += ctx.measureText(parts.join('  ')).width;
+  let x = right ? a.x + boxW - Math.min(w, boxW) : a.x;
+  if (g.all) {                                                    // 整期同時：標籤放不下就換行，最多四行
+    x = a.x; vText(ctx, parts[0], x, y, 24 * sc, col.ink, col.bg);
+    let cx = x, cy = y + 46 * sc, row = 0;
+    for (const id of ids) {
+      ctx.font = vFont(22 * sc, 700); const cw = ctx.measureText(`${L[id].code}｜${lname(id)}`).width + 20 * sc;
+      if (cx + cw > a.x + boxW && cx > x) { cx = x; cy += 44 * sc; if (++row > 3) break; }
+      cx += vChip(ctx, id, cx, cy, sc) + 8 * sc;
+    }
+    return 46 * sc + (row + 1) * 44 * sc;
+  }
+  x += vChip(ctx, ids[0], x, y, sc) + 14 * sc;
+  vText(ctx, parts[0], x, y, 24 * sc, col.ink, col.bg); ctx.font = vFont(24 * sc, 700); x += ctx.measureText(parts[0]).width + 14 * sc;
+  vText(ctx, parts[1], x, y, 20 * sc, col.mute, col.bg, 500);
+}
+/* ---------- 匯出流程（完成後再按一次分享：手機分享選單要「剛點過按鈕」才能開） ---------- */
+let vAbort = null, vFile = null;
+const vMsg = s => { document.getElementById('hVidMsg').textContent = s; };
+document.getElementById('hVidBtn').addEventListener('click', () => { const b = document.getElementById('hVidBox'); b.hidden = !b.hidden; });
+document.getElementById('hVidCancel').addEventListener('click', () => { if (vAbort) vAbort.abort(); });
+document.getElementById('hVidGo').addEventListener('click', async () => {
+  if (!HS.length || vAbort) return;
+  const [W, H] = document.getElementById('hVidSize').value.split('x').map(Number);
+  const fmt = await videoSupport(W, H);
+  if (!fmt) { vMsg(t('hVidNo')); return; }
+  hPause(); hBuild(); vFile = null; document.getElementById('hVidShare').hidden = true;
+  try { await document.fonts.ready; } catch (e) {}
+  const P = vLayout(W, H), col = vColors(), F = vFrames(), t0 = performance.now();
+  vAbort = new AbortController();
+  document.getElementById('hVidCancel').hidden = false; document.getElementById('hVidGo').disabled = true;
+  if (fmt.engine === 'recorder') vMsg(t('hVidRec'));
+  try {
+    const {blob, ext} = await makeVideo(fmt, {width: W, height: H, count: F.length, holdMs: k => F[k].hold, draw: (ctx, k) => vDraw(ctx, P, F[k].i, F[k].p, col), signal: vAbort.signal,
+      onProgress: (f, n) => vMsg(t('hVidProg', n, F.length, Math.round((performance.now() - t0) / 1000)))});
+    const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    vFile = new File([blob], `${t('hVidName')}_${ds}.${ext}`, {type: blob.type});
+    const secs = Math.round(F.reduce((a, f) => a + f.hold, 0) / 1000);
+    vMsg(t('hVidDone', (blob.size / 1048576).toFixed(1), secs, ext.toUpperCase()));
+    document.getElementById('hVidShare').hidden = false;
+  } catch (e) { vMsg(e && e.name === 'AbortError' ? t('hVidCanceled') : t('hVidFail', (e && e.message) || e)); }
+  finally { vAbort = null; document.getElementById('hVidCancel').hidden = true; document.getElementById('hVidGo').disabled = false; }
+});
+document.getElementById('hVidShare').addEventListener('click', async () => {
+  if (!vFile) return;
+  try { if (navigator.canShare && navigator.canShare({files: [vFile]})) { await navigator.share({files: [vFile], title: vFile.name}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'), u = URL.createObjectURL(vFile);
+  a.href = u; a.download = vFile.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+});
 
 /* ---------- language & views ---------- */
 function applyLang() {
