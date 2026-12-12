@@ -161,6 +161,7 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
 .hpanel .hn{font-size:30px;font-weight:700;line-height:1.1}
 .hpanel .hn small{font-size:15px;color:var(--mute);font-weight:400;margin-left:4px}
 .hpanel .ht{font-size:18px;font-weight:700;margin:6px 0 12px}
+.hpanel .hd{margin:-4px 0 12px;font-size:14px;line-height:1.6;color:var(--mute);white-space:pre-line}
 .hpanel ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .hpanel li{font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .hpanel .hsum{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
@@ -864,11 +865,11 @@ function hPanel() {
   const N = HS.length, el = document.getElementById('hPanel');
   document.getElementById('hctl').hidden = !N;
   if (!N) { el.innerHTML = `<div class="ht">${t('hEmpty')}</div>`; return; }
-  const i = Math.min(hx.i, N - 1), stg = HS[i], ttl = lang === 'en' ? stg.title_en || stg.title : stg.title;
+  const i = Math.min(hx.i, N - 1), stg = HS[i], ttl = lang === 'en' ? stg.title_en || stg.title : stg.title, desc = lang === 'en' ? stg.desc_en || stg.desc : stg.desc;
   const lines = new Set(hx.chains.slice(0, i + (hx.p > 0 ? 1 : 0)).flat().map(c => c.line));
   const seg = sg => sg.from === '全線' ? t('hAll') : `${esc(sn(sg.from))} — ${esc(sn(sg.to))}`;
   const nNew = new Set(stg.segs.flatMap(sg => sg.chains.flat())).size;
-  el.innerHTML = `<div class="hn">${t('hStage', esc(stg.n))}<small>${t('hOf', N)}</small></div>${ttl ? `<div class="ht">${esc(ttl)}</div>` : '<div class="ht"></div>'}
+  el.innerHTML = `<div class="hn">${t('hStage', esc(stg.n))}<small>${t('hOf', N)}</small></div>${ttl ? `<div class="ht">${esc(ttl)}</div>` : '<div class="ht"></div>'}${desc ? `<p class="hd">${esc(desc)}</p>` : ''}
     <ul>${stg.segs.map(sg => `<li>${chip(sg.line)}${seg(sg)}</li>`).join('')}</ul>
     <div class="hsum">${t('hTotal', lines.size, hx.open)}</div>`;
   const rg = document.getElementById('hRange'); rg.max = N; rg.value = hx.p > 0 ? i + 1 : i;

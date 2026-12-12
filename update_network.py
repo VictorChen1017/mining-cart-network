@@ -270,8 +270,8 @@ def merge(data, aarc_lines, svg=None, date=None):
         if extra:
             rep.append(f'SVG 有、匯出文字沒有的站（未放進資料）：{sorted(extra)}')
     if data.get('history', {}).get('stages'):
-        raw = [dict(n=s['n'], title=s.get('title'), title_en=s.get('title_en'),
-                    segs=[{k: g.get(k) for k in ('line', 'from', 'to', 'via')} for g in s['segs']]) for s in data['history']['stages']]
+        raw = [dict(n=s['n'], title=s.get('title'), title_en=s.get('title_en'), desc=s.get('desc'), desc_en=s.get('desc_en'),
+                    segs=[{k: g.get(k) for k in ('line', 'from', 'to', 'via', 'more')} for g in s['segs']]) for s in data['history']['stages']]
         data['history'], hr = resolve_history(data, raw)
         rep += [f'通車順序：{x}' for x in hr]
     if date:
@@ -306,11 +306,16 @@ def line_path(g, a, b):
     return None
 
 
+def _nk(x):
+    x = (x or '').strip().lower().replace('（', '(').replace('）', ')')
+    return re.sub(r'線$', '', x)
+
+
 def find_line(lines, key):
-    k = key.strip().lower()
+    k = _nk(key)
     for l in lines:
         cands = [l['id'], l.get('code'), l.get('label'), l.get('name'), l.get('label_en')]
-        if any(c and c.lower() == k for c in cands):
+        if any(c and (c.lower() == key.strip().lower() or _nk(c) == k) for c in cands):
             return l
     return None
 
@@ -325,7 +330,7 @@ def resolve_seg(lines, row):
         return [seq] + [list(b) for b in l['branches']], None
     g = line_graph(l)
     pts = [row['from']] + ([row['via']] if row.get('via') else []) + [row['to']]
-    for s in pts:
+    for s in pts + (row.get('more') or []):
         if s not in g:
             return None, f'{l["label"]} 沒有「{s}」這站'
     chain = [pts[0]]
@@ -334,7 +339,15 @@ def resolve_seg(lines, row):
         if not p:
             return None, f'{l["label"]} 上 {a} 到 {b} 不相連'
         chain += p[1:]
-    return [chain], None
+    chains = [chain]
+    for s in (row.get('more') or []):                 # 第三站以後：從已涵蓋的站分岔過去（例如支線）
+        if any(s in c for c in chains):
+            continue
+        best = min((line_path(g, a, s) for c in chains for a in c), key=lambda p: len(p) if p else 1e9)
+        if not best:
+            return None, f'{l["label"]} 上到 {s} 不相連'
+        chains.append(best)
+    return chains, None
 
 
 def parse_history(path):
@@ -352,18 +365,24 @@ def parse_history(path):
         m = re.match(r'^==\s*(\S+)\s*(.*)$', ln)
         if m:
             title, _, en = m.group(2).partition('|')
-            stages.append(dict(n=m.group(1), title=title.strip() or None, title_en=en.strip() or None, segs=[]))
+            stages.append(dict(n=m.group(1), title=title.strip() or None, title_en=en.strip() or None, desc=None, segs=[]))
             continue
         if not stages:
             errs.append(f'第 {n} 行：第一個路段之前要先有「== 階段」行'); continue
+        m = re.match(r'^[（(](.*)[）)]$', ln)
+        if m:                                     # 整行括號 = 這一期的背景說明
+            t = re.sub(r'^\s*說明背景\s*[:：]\s*', '', m.group(1)).strip()
+            stages[-1]['desc'] = ((stages[-1]['desc'] + '\n') if stages[-1]['desc'] else '') + t
+            continue
+        ln = re.sub(r'[（(][^（()）]*[）)]\s*$', '', ln).strip()   # 行尾括號是註解
         parts = ln.replace('—', ' ').replace('－', ' ').replace('-', ' ').split()
         via = None
         if '經' in parts:
             i = parts.index('經'); via = parts[i + 1] if i + 1 < len(parts) else None; parts = parts[:i]
         if len(parts) == 2 and parts[1] == '全線':
             stages[-1]['segs'].append(dict(line=parts[0], **{'from': '全線', 'to': None, 'via': None}))
-        elif len(parts) == 3:
-            stages[-1]['segs'].append(dict(line=parts[0], **{'from': parts[1], 'to': parts[2], 'via': via}))
+        elif len(parts) >= 3:
+            stages[-1]['segs'].append(dict(line=parts[0], **{'from': parts[1], 'to': parts[2], 'via': via}, more=parts[3:]))
         else:
             errs.append(f'第 {n} 行看不懂：{raw!r}（格式：線名 起站 迄站）')
     return stages, errs
@@ -380,7 +399,7 @@ def resolve_history(data, stages):
                 rep.append(f'錯誤：第 {st["n"]} 期 {row["line"]} {row["from"]} {row.get("to") or ""}：{e}'); continue
             l = find_line(data['lines'], row['line'])
             segs.append({**row, 'line': l['id'], 'chains': chains})
-        out.append(dict(n=st['n'], title=st.get('title'), title_en=st.get('title_en'), segs=segs))
+        out.append(dict(n=st['n'], title=st.get('title'), title_en=st.get('title_en'), desc=st.get('desc'), desc_en=st.get('desc_en'), segs=segs))
     return dict(stages=out), rep
 
 
