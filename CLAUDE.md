@@ -54,7 +54,7 @@
 | 檔案 | 說明 |
 |---|---|
 | `index.html` | 網站本體，**單一檔案**，部署到 MUSE 的就是它 |
-| `update_network.py` | 資料工具：`merge`（AARC 匯出文字＋SVG）／`extract`／`inject`／`check` |
+| `update_network.py` | 資料工具：`merge`（AARC 匯出文字＋SVG）／`history`（通車順序）／`extract`／`inject`／`check` |
 | `test_page.py` | 冒煙測試：中英文 × 桌機 1280px／手機 390px，逐條路線打開，記錄 JS 錯誤並截圖 |
 | `aarc_export_sample.txt`、`aarc_map_sample.svg` | 最近一次的 AARC 匯出，有新的匯出時直接覆蓋並 commit |
 | `交接文件.md` | 需求、定案設計、資料結構、更新流程 |
@@ -91,7 +91,26 @@ python update_network.py merge index.html --aarc aarc_export_sample.txt --svg aa
 python update_network.py check index.html                 # 依「待補」清單補資料：extract → 編輯 → inject
 ```
 
-把合併報告完整轉述給使用者，尤其是新增或移除的站、新路線、線名變更、被移除的站外轉乘。
+把合併報告完整轉述給使用者，尤其是新增或移除的站、新路線、線名變更、被移除的站外轉乘。merge 也會用新路線重新解析通車順序，對不上的會列在報告裡。
+
+## 通車順序（路網發展動畫）
+
+```bash
+python update_network.py history index.html 通車順序.txt          # 加 --dry-run 只檢查不寫入
+```
+
+順序表格式（純文字，`#` 開頭是註解）：
+
+```
+== 1 開業初期 | Opening        ← 一期；標題和英文標題都可省（只寫 == 2 也行）
+紅線 獨居山 南薩伊             ← 一個路段：線名或單字代號、起站、迄站
+橘線 全線                      ← 整條線（含支線）同時通車
+環狀線 怡屋 中途島 經 獨居山   ← 環線預設走短邊，要走另一邊時用「經 某站」
+```
+
+- 解析後的站序存在資料的 `history.stages`。`check` 會列出沒有涵蓋的區間和重複通車的區間。
+- 動畫在網頁的「路網發展」分頁（`#history`）。它沿 AARC 線形取樣、依進度截斷折線，線寬用 `vector-effect: non-scaling-stroke`，縮放時維持固定像素粗細。
+- 改線不處理：路線只會從無到有出現。
 
 ## 測試
 
@@ -118,11 +137,9 @@ python test_page.py index.html test_shots
 
 ## 待使用者決定（決定後就把該項刪掉，並記進 DEVLOG）
 
-- [ ] **路線發展動畫**（尚未動工）。目前的建議是做成網站第四個分頁，電腦和手機都能播、以電腦為主設計；手機用固定像素粗細的線（`vector-effect: non-scaling-stroke`）看全圖。開工前需要使用者決定：
-  - 形式：分頁、影片，或兩者都要
-  - 粒度：整條線，或分段延伸
-  - 各階段要不要標題
-  - 開業順序表：建議用純文字，一行一段，例如 `1 紅線 獨居山-南薩伊`
+- [ ] **路網發展動畫**：程式已在 branch `feature/history-animation` 完成，等使用者提供通車順序表。填入後交給 Muse 做手機驗收，通過再合併進 `main`。
+  - 已定案：網站第四個分頁、可以分段通車、階段標題可有可無
+  - 要不要另外輸出影片：之後再決定
 - [ ] 黃線、開南線的快車停靠站（緩急分離）
 - [ ] JourneyMap 區間距離（存到 `dist`）
 - [ ] 部分路線的正式線名與代號

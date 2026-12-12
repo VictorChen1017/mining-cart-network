@@ -42,7 +42,7 @@ nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
 <header><div class="wrap">
   <div><h1 data-t="title">礦車實驗 路網</h1><p id="stats"></p></div>
   <button type="button" id="lang" aria-label="Switch language">EN</button>
-  <nav><a href="#route" data-t="navRoute">轉乘查詢</a><a href="#lines" data-t="navLines">路線圖</a><a href="#stations" data-t="navStations">車站索引</a></nav>
+  <nav><a href="#route" data-t="navRoute">轉乘查詢</a><a href="#lines" data-t="navLines">路線圖</a><a href="#stations" data-t="navStations">車站索引</a><a href="#history" data-t="navHistory">路網發展</a></nav>
 </div></header>
 
 <style>
@@ -144,6 +144,49 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
   </div>
   <table class="stack"><thead><tr><th data-t="thSt">站名</th><th data-t="thLines">路線</th><th data-t="thQ">查詢</th></tr></thead><tbody id="stbody"></tbody></table>
 </section>
+
+<style>
+#history .hwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+#hbox{position:relative;height:min(68vh,640px);background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;touch-action:none;cursor:grab}
+#hsvg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
+#hsvg text{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--card);font-weight:700}
+.hctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.hctl button{min-width:44px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:20px;line-height:1}
+#hPlay{background:var(--ink);color:var(--bg);min-width:64px;border-color:var(--ink)}
+#hRange{flex:1 1 180px;accent-color:var(--red);min-height:44px}
+.hctl select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px}
+.hopt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-height:44px;cursor:pointer}
+.hopt input{width:18px;height:18px;accent-color:var(--red)}
+.hpanel{border:1px solid var(--line);border-top:6px solid var(--red);border-radius:10px;padding:14px 16px;background:var(--card)}
+.hpanel .hn{font-size:30px;font-weight:700;line-height:1.1}
+.hpanel .hn small{font-size:15px;color:var(--mute);font-weight:400;margin-left:4px}
+.hpanel .ht{font-size:18px;font-weight:700;margin:6px 0 12px}
+.hpanel ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.hpanel li{font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.hpanel .hsum{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.hpanel .hsum b{font-size:18px}
+@media(max-width:640px){#history .hwrap{grid-template-columns:minmax(0,1fr);gap:12px}#hbox{height:auto;aspect-ratio:1/1.05}.hpanel .hn{font-size:24px}}
+</style>
+<section id="history">
+  <h2 data-t="histH">路網發展</h2>
+  <p class="sub" data-t="histSub">依通車順序，看路網一期一期長出來。</p>
+  <div class="hwrap">
+    <div>
+      <div id="hbox"><svg id="hsvg" role="img" aria-label="network history"></svg>
+        <div class="mctl" id="hzoom"><button type="button" data-z="1.6" aria-label="+">+</button><button type="button" data-z="0.625" aria-label="−">−</button><button type="button" data-z="0" aria-label="fit">⟲</button></div></div>
+      <div class="hctl" id="hctl">
+        <button type="button" id="hRestart" aria-label="restart">⏮</button>
+        <button type="button" id="hPrev" aria-label="previous">‹</button>
+        <button type="button" id="hPlay" aria-label="play">▶</button>
+        <button type="button" id="hNext" aria-label="next">›</button>
+        <input type="range" id="hRange" min="0" max="1" value="0" step="1" aria-label="stage">
+        <select id="hSpeed" aria-label="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      </div>
+      <label class="hopt"><input type="checkbox" id="hGhost" checked><span data-t="hGhost">顯示未通車路線</span></label>
+    </div>
+    <aside class="hpanel" id="hPanel" aria-live="polite"></aside>
+  </div>
+</section>
 </main>
 
 <style>
@@ -244,7 +287,9 @@ const ink = h => light(h) ? '#14213d' : '#fff';
 let lang = 'zh';
 try { lang = localStorage.getItem('lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en'); } catch (e) {}
 const T = {
-  zh: {title: '礦車實驗 路網', navRoute: '轉乘查詢', navLines: '路線圖', navStations: '車站索引',
+  zh: {title: '礦車實驗 路網', navRoute: '轉乘查詢', navLines: '路線圖', navStations: '車站索引', navHistory: '路網發展',
+    histH: '路網發展', histSub: '依通車順序，看路網一期一期長出來。可以拖曳、縮放地圖。', hGhost: '顯示未通車路線', hEmpty: '還沒有通車順序資料。',
+    hStage: n => `第 ${n} 期`, hOf: n => `／共 ${n} 期`, hAll: '全線通車', hTotal: (a, b) => `累計 <b>${a}</b> 條路線・<b>${b}</b> 站`, hPlayL: '播放', hPause: '暫停',
     stats: (a, b, c) => `${a} 條路線・${b} 站・${c} 個轉乘站`, foot: s => `資料來源：${s}。距離、快車停靠站與部分正式線名待補。`,
     routeH: '轉乘查詢', routeNote: '點選起點、終點，可以打字搜尋或在路網圖上選站。距離資料尚未建立，目前以「經過站數」估算。',
     routeNoteDist: '點選起點、終點選站。時間依 JourneyMap 距離與各系統車速估算。',
@@ -261,7 +306,9 @@ const T = {
     pickFrom: '選擇起點', pickTo: '選擇終點', tabSearch: '搜尋站名', tabMap: '路網圖', shq: '站名、英文名或路線代號',
     found: n => `找到 ${n} 站`, all: n => `全部 ${n} 站，依轉乘數排序`, mapHint: '拖曳移動・滾輪或雙指縮放・點車站選取',
     setFrom: '設為起點', setTo: '設為終點', mkFrom: '起', mkTo: '迄', auto: ''},
-  en: {title: 'Minecart Lab Rail Network', navRoute: 'Route', navLines: 'Lines', navStations: 'Stations',
+  en: {title: 'Minecart Lab Rail Network', navRoute: 'Route', navLines: 'Lines', navStations: 'Stations', navHistory: 'History',
+    histH: 'Network history', histSub: 'Watch the network grow, phase by phase. Drag or zoom the map.', hGhost: 'Show future lines', hEmpty: 'No opening order yet.',
+    hStage: n => `Phase ${n}`, hOf: n => ` of ${n}`, hAll: 'Entire line', hTotal: (a, b) => `<b>${a}</b> lines · <b>${b}</b> stations so far`, hPlayL: 'Play', hPause: 'Pause',
     stats: (a, b, c) => `${a} lines · ${b} stations · ${c} interchanges`, foot: s => `Data: ${s}. Distances, express stops and some line names are pending. * = provisional romanization.`,
     routeH: 'Route planner', routeNote: 'Tap From and To to pick a station by name or on the network map. Distances are not in yet, so routes are compared by number of stops.',
     routeNoteDist: 'Tap From and To to pick stations. Times use JourneyMap distances and line speeds.',
@@ -695,7 +742,179 @@ svg.addEventListener('pointerup', e => {
 });
 svg.addEventListener('pointercancel', e => pts.delete(e.pointerId));
 svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.25 : 0.8); }, {passive: false});
-document.querySelector('.mctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const z = +b.dataset.z, r = box.getBoundingClientRect(); if (!z) fit(); else zoomAt(r.left + r.width / 2, r.top + r.height / 2, z); });
+document.querySelector('#mapbox .mctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const z = +b.dataset.z, r = box.getBoundingClientRect(); if (!z) fit(); else zoomAt(r.left + r.width / 2, r.top + r.height / 2, z); });
+
+/* ---------- 路網發展動畫 ---------- */
+/* 資料：D.history.stages = [{n, title, title_en, segs:[{line, from, to, via, chains:[[站, 站, …]]}]}]，由 update_network.py history 產生。
+   畫法：沿 AARC 線形取樣，把每個路段變成一條折線，依進度截斷；線寬用 non-scaling-stroke，縮放時固定像素粗細。 */
+const HS = (D.history && D.history.stages) || [];
+const hx = {built: false, i: 0, p: 0, playing: false, hold: 0, last: 0, raf: 0, key: '', vb: null, full: null, k: 1, chains: [], open: 0};
+const hsvg = document.getElementById('hsvg'), hbox = document.getElementById('hbox');
+const NS = 'http://www.w3.org/2000/svg', RM = matchMedia('(prefers-reduced-motion: reduce)');
+const hNarrow = () => hbox.clientWidth < 600;
+const hCtr = s => { const v = M.st[s]; return v ? [v[0] + v[2] / 2, v[1] + v[3] / 2, Math.max(v[2], v[3]) / 2] : null; };
+function hSample() {                                             // 每段線形每 6 單位取一點
+  const tmp = document.createElementNS(NS, 'path'); hsvg.appendChild(tmp);
+  const out = M.lines.filter(([id]) => L[id]).map(([id, d]) => {
+    tmp.setAttribute('d', d);
+    const len = tmp.getTotalLength(), n = Math.max(2, Math.ceil(len / 6)), pts = [];
+    for (let i = 0; i <= n; i++) { const q = tmp.getPointAtLength(len * i / n); pts.push([q.x, q.y]); }
+    return {id, pts, closed: Math.hypot(pts[0][0] - pts[n][0], pts[0][1] - pts[n][1]) < 3};
+  });
+  tmp.remove(); return out;
+}
+function hNear(pts, c) { let bi = 0, bd = Infinity; for (let i = 0; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - c[0], pts[i][1] - c[1]); if (d < bd) { bd = d; bi = i; } } return [bi, bd]; }
+function hEdge(pcs, id, a, b) {                                  // 一個區間沿線形的點列
+  const ca = hCtr(a), cb = hCtr(b); if (!ca || !cb) return null;
+  let best = null;
+  for (const pc of pcs) {
+    if (pc.id !== id) continue;
+    const [ia, da] = hNear(pc.pts, ca), [ib, db] = hNear(pc.pts, cb);
+    if (da > ca[2] + 40 || db > cb[2] + 40) continue;
+    if (!best || da + db < best.sc) best = {sc: da + db, pc, ia, ib};
+  }
+  if (!best) return [[ca[0], ca[1]], [cb[0], cb[1]]];          // 對不到線形就畫直線
+  const {pc, ia, ib} = best, n = pc.pts.length - 1, idx = [];
+  if (!pc.closed) { const s = ia <= ib ? 1 : -1; for (let i = ia; i !== ib + s; i += s) idx.push(i); }
+  else {
+    const f = (ib - ia + n) % n, r = (ia - ib + n) % n;
+    if (f <= r) for (let i = 0; i <= f; i++) idx.push((ia + i) % n); else for (let i = 0; i <= r; i++) idx.push((ia - i + n) % n);
+  }
+  return idx.map(i => pc.pts[i]);
+}
+function hBuildChains() {                                        // 每期的每條路段 → {line, pts, cum, total, st:[[站, 位置]]}
+  const pcs = hSample();
+  hx.chains = HS.map(stg => stg.segs.flatMap(sg => sg.chains.map(ch => {
+    const pts = [], st = [];
+    for (let j = 0; j < ch.length; j++) {
+      if (j > 0) { const e = hEdge(pcs, sg.line, ch[j - 1], ch[j]); if (e) pts.push(...(pts.length ? e.slice(1) : e)); }
+      st.push([ch[j], 0, Math.max(0, pts.length - 1)]);
+    }
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    st.forEach(v => v[1] = cum[Math.max(0, v[2])] || 0);
+    return {line: sg.line, seg: sg, pts, cum, total: cum.at(-1) || 0, st};
+  })));
+}
+const hD = (c, upto) => {                                        // 折線截到長度 upto 的 d 字串
+  if (c.pts.length < 2) return '';
+  let s = `M${c.pts[0][0].toFixed(1)} ${c.pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < c.pts.length; i++) {
+    if (c.cum[i] <= upto) { s += `L${c.pts[i][0].toFixed(1)} ${c.pts[i][1].toFixed(1)}`; continue; }
+    const r = (upto - c.cum[i - 1]) / (c.cum[i] - c.cum[i - 1] || 1), a = c.pts[i - 1], b = c.pts[i];
+    if (r > 0) s += `L${(a[0] + (b[0] - a[0]) * r).toFixed(1)} ${(a[1] + (b[1] - a[1]) * r).toFixed(1)}`;
+    break;
+  }
+  return s;
+};
+function hStroke(c, d, glow) {
+  const l = L[c.line], w = hNarrow() ? 3.5 : 5, ve = 'vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-linejoin="round"';
+  let g = glow ? `<path d="${d}" ${ve} stroke="${l.color}" stroke-width="${w + 10}" opacity=".3"/>` : '';
+  if (light(l.color)) g += `<path d="${d}" ${ve} stroke="rgba(0,0,0,.3)" stroke-width="${w + 1.5}"/>`;
+  g += `<path d="${d}" ${ve} stroke="${l.color}" stroke-width="${w}"/>`;
+  if (l.system === 'hsr') g += `<path d="${d}" ${ve} stroke="#fff" stroke-width="${w * 0.5}" stroke-dasharray="6 6"/>`;
+  return g;
+}
+function hBuild() {
+  if (hx.built) return; hx.built = true;
+  const P = Object.values(M.st), xs = P.flatMap(v => [v[0], v[0] + v[2]]), ys = P.flatMap(v => [v[1], v[1] + v[3]]), pad = 200;
+  hx.full = {x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2};
+  hsvg.innerHTML = `<g id="hRiv">${M.rivers.map(d => `<path d="${d}" fill="none" stroke="#c3e5eb" stroke-width="28" stroke-linecap="round" opacity=".55"/>`).join('')}</g>` +
+    `<g id="hGhostG">${M.lines.filter(([id]) => L[id]).map(([, d]) => `<path d="${d}" fill="none" stroke="var(--mute)" stroke-width="2" vector-effect="non-scaling-stroke" opacity=".28"/>`).join('')}</g>` +
+    '<g id="hDone"></g><g id="hCur"></g><g id="hSt"></g><g id="hLb"></g>';
+  hBuildChains(); hFit();
+}
+function hFit() { const r = hbox.getBoundingClientRect(), asp = r.height / Math.max(r.width, 1), f = hx.full, w = Math.max(f.w, f.h / asp); hx.vb = {x: f.x + f.w / 2 - w / 2, y: f.y + f.h / 2 - w * asp / 2, w}; hApply(); }
+function hApply() {
+  const r = hbox.getBoundingClientRect(), vb = hx.vb; vb.h = vb.w * r.height / Math.max(r.width, 1);
+  hsvg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); hx.k = r.width / vb.w; hx.key = ''; hRender();
+}
+function hZoom(cx, cy, f) {
+  const r = hbox.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height, vb = hx.vb, ux = vb.x + fx * vb.w, uy = vb.y + fy * vb.h;
+  vb.w = Math.min(Math.max(hx.full.w, hx.full.h * r.width / r.height) * 1.2, Math.max(400, vb.w / f)); vb.h = vb.w * r.height / r.width; vb.x = ux - fx * vb.w; vb.y = uy - fy * vb.h; hApply();
+}
+function hRender() {
+  if (!hx.built) return;
+  const N = HS.length, i = Math.min(hx.i, N - 1), k = hx.k;
+  document.getElementById('hGhostG').style.display = document.getElementById('hGhost').checked ? '' : 'none';
+  if (!N) { hPanel(); return; }
+  const key = `${i}|${hNarrow()}`;
+  if (hx.key !== key) {                                          // 已完成的期數只在換期時重畫
+    hx.key = key;
+    document.getElementById('hDone').innerHTML = hx.chains.slice(0, i).flat().map(c => hStroke(c, hD(c, Infinity))).join('');
+  }
+  const cur = hx.chains[i] || [], ease = p => 1 - (1 - p) ** 2.2, upto = c => c.total * ease(hx.p);
+  document.getElementById('hCur').innerHTML = cur.map(c => hStroke(c, hD(c, upto(c)), hx.p > 0)).join('');
+  const open = new Map();                                        // 站 → 是否為本期新開
+  hx.chains.slice(0, i).flat().forEach(c => c.st.forEach(([s]) => open.set(s, false)));
+  cur.forEach(c => c.st.forEach(([s, at]) => { if (hx.p > 0 && at <= upto(c) + 1 && !open.has(s)) open.set(s, true); }));
+  const rr = (hNarrow() ? 2.6 : 3.4) / k, sw = 1.6;
+  let st = '', lb = '';
+  const showAll = k > 0.33, fs = (hNarrow() ? 11 : 13) / k, ends = new Set(cur.flatMap(c => [c.st[0]?.[0], c.st.at(-1)?.[0]]));
+  for (const [s, isNew] of open) {
+    const c = hCtr(s); if (!c) continue;
+    const big = (at[s] || []).length > 2;
+    st += `<circle cx="${c[0]}" cy="${c[1]}" r="${big ? rr * 1.5 : rr}" fill="var(--card)" stroke="var(--ink)" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    if ((isNew && !hNarrow() && (k > 0.22 || ends.has(s))) || showAll) lb += `<text x="${c[0] + rr * 1.8}" y="${c[1] - rr * 1.2}" font-size="${fs.toFixed(1)}" style="stroke-width:${(3 / k).toFixed(1)}px">${esc(sn(s))}</text>`;
+  }
+  document.getElementById('hSt').innerHTML = st; document.getElementById('hLb').innerHTML = lb;
+  hx.open = open.size;
+  hPanel();
+}
+function hPanel() {
+  const N = HS.length, el = document.getElementById('hPanel');
+  document.getElementById('hctl').hidden = !N;
+  if (!N) { el.innerHTML = `<div class="ht">${t('hEmpty')}</div>`; return; }
+  const i = Math.min(hx.i, N - 1), stg = HS[i], ttl = lang === 'en' ? stg.title_en || stg.title : stg.title;
+  const lines = new Set(hx.chains.slice(0, i + (hx.p > 0 ? 1 : 0)).flat().map(c => c.line));
+  const seg = sg => sg.from === '全線' ? t('hAll') : `${esc(sn(sg.from))} — ${esc(sn(sg.to))}`;
+  const nNew = new Set(stg.segs.flatMap(sg => sg.chains.flat())).size;
+  el.innerHTML = `<div class="hn">${t('hStage', esc(stg.n))}<small>${t('hOf', N)}</small></div>${ttl ? `<div class="ht">${esc(ttl)}</div>` : '<div class="ht"></div>'}
+    <ul>${stg.segs.map(sg => `<li>${chip(sg.line)}${seg(sg)}</li>`).join('')}</ul>
+    <div class="hsum">${t('hTotal', lines.size, hx.open)}</div>`;
+  const rg = document.getElementById('hRange'); rg.max = N; rg.value = hx.p > 0 ? i + 1 : i;
+  document.getElementById('hPlay').textContent = hx.playing ? '❚❚' : '▶';
+  document.getElementById('hPlay').setAttribute('aria-label', t(hx.playing ? 'hPause' : 'hPlayL'));
+}
+function hTick(ts) {
+  if (!hx.playing) return;
+  const sp = +document.getElementById('hSpeed').value, dt = Math.min(100, ts - (hx.last || ts)); hx.last = ts;
+  const grow = RM.matches ? 1 : 1700 / sp, hold = (RM.matches ? 1600 : 900) / sp;
+  if (hx.p < 1) hx.p = Math.min(1, hx.p + dt / grow);
+  else if ((hx.hold += dt) > hold) {
+    if (hx.i >= HS.length - 1) { hx.playing = false; hRender(); return; }
+    hx.i++; hx.p = 0; hx.hold = 0;
+  }
+  hRender(); hx.raf = requestAnimationFrame(hTick);
+}
+function hPlay() {
+  if (!HS.length) return;
+  if (hx.i >= HS.length - 1 && hx.p >= 1) { hx.i = 0; hx.p = 0; }
+  hx.playing = true; hx.hold = 0; hx.last = 0; cancelAnimationFrame(hx.raf); hx.raf = requestAnimationFrame(hTick); hPanel();
+}
+function hPause() { hx.playing = false; cancelAnimationFrame(hx.raf); if (hx.built) hPanel(); }
+function hGo(i, p = 1) { hPause(); hx.i = Math.max(0, Math.min(HS.length - 1, i)); hx.p = p; hRender(); }
+document.getElementById('hPlay').addEventListener('click', () => hx.playing ? hPause() : hPlay());
+document.getElementById('hRestart').addEventListener('click', () => { hGo(0, 0); hPlay(); });
+document.getElementById('hPrev').addEventListener('click', () => hGo(hx.p > 0 && hx.p < 1 ? hx.i : hx.i - 1));
+document.getElementById('hNext').addEventListener('click', () => hGo(hx.p < 1 ? hx.i : hx.i + 1));
+document.getElementById('hRange').addEventListener('input', e => { const v = +e.target.value; v ? hGo(v - 1) : hGo(0, 0); });
+document.getElementById('hGhost').addEventListener('change', hRender);
+document.getElementById('hzoom').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const z = +b.dataset.z, r = hbox.getBoundingClientRect(); z ? hZoom(r.left + r.width / 2, r.top + r.height / 2, z) : hFit(); });
+const hpts = new Map();
+hsvg.addEventListener('pointerdown', e => { hsvg.setPointerCapture(e.pointerId); hpts.set(e.pointerId, [e.clientX, e.clientY]); });
+hsvg.addEventListener('pointermove', e => {
+  if (!hpts.has(e.pointerId)) return;
+  const [px, py] = hpts.get(e.pointerId); hpts.set(e.pointerId, [e.clientX, e.clientY]);
+  if (hpts.size === 1) { const s = hx.vb.w / hbox.getBoundingClientRect().width; hx.vb.x -= (e.clientX - px) * s; hx.vb.y -= (e.clientY - py) * s; hApply(); }
+  else if (hpts.size === 2) {
+    const o = [...hpts.entries()].find(([id]) => id !== e.pointerId)[1], d0 = Math.hypot(px - o[0], py - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
+    if (d0 > 0) hZoom((e.clientX + o[0]) / 2, (e.clientY + o[1]) / 2, d1 / d0);
+  }
+});
+const hUp = e => hpts.delete(e.pointerId);
+hsvg.addEventListener('pointerup', hUp); hsvg.addEventListener('pointercancel', hUp);
+hsvg.addEventListener('wheel', e => { e.preventDefault(); hZoom(e.clientX, e.clientY, e.deltaY < 0 ? 1.25 : 0.8); }, {passive: false});
+function hEnter() { hBuild(); hApply(); }
 
 /* ---------- language & views ---------- */
 function applyLang() {
@@ -712,13 +931,14 @@ function applyLang() {
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'en' ? 'zh' : 'en'; try { localStorage.setItem('lang', lang); } catch (e) {} applyLang(); });
 function show() {
-  const h = location.hash.slice(1) || 'route', view = L[h] ? 'lines' : ['route', 'lines', 'stations'].includes(h) ? h : 'route';
+  const h = location.hash.slice(1) || 'route', view = L[h] ? 'lines' : ['route', 'lines', 'stations', 'history'].includes(h) ? h : 'route';
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === view));
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + view ? 'page' : 'false'));
   if (view === 'lines') board(L[h] ? h : cur);
+  if (view === 'history') hEnter(); else hPause();
 }
 addEventListener('hashchange', show);
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (document.getElementById('lines').classList.contains('on')) board(cur); if (mapBuilt && !sheet.hidden) apply(); }, 150); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (document.getElementById('lines').classList.contains('on')) board(cur); if (mapBuilt && !sheet.hidden) apply(); if (hx.built && document.getElementById('history').classList.contains('on')) hApply(); }, 150); });
 applyLang();
 }
 </script>

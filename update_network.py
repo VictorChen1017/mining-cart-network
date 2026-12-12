@@ -10,6 +10,7 @@
   python update_network.py extract index.html data.json
   python update_network.py inject  data.json index.html
   python update_network.py merge   index.html --aarc export.txt [--svg map.svg] [--date YYYY-MM-DD] [--dry-run]
+  python update_network.py history index.html 通車順序.txt [--dry-run]
 
 merge 會用 AARC 匯出的路線文字更新路線與站序，並保留既有的設定
 （代號、英文名、顯示方向、站外轉乘、距離）。給了 --svg（AARC 匯出的 SVG）時，
@@ -268,9 +269,137 @@ def merge(data, aarc_lines, svg=None, date=None):
         extra = set(svg_st) - names
         if extra:
             rep.append(f'SVG 有、匯出文字沒有的站（未放進資料）：{sorted(extra)}')
+    if data.get('history', {}).get('stages'):
+        raw = [dict(n=s['n'], title=s.get('title'), title_en=s.get('title_en'),
+                    segs=[{k: g.get(k) for k in ('line', 'from', 'to', 'via')} for g in s['segs']]) for s in data['history']['stages']]
+        data['history'], hr = resolve_history(data, raw)
+        rep += [f'通車順序：{x}' for x in hr]
     if date:
         data['updated'] = date
     return data, rep
+
+
+# ---------------------------------------------------------------- 通車順序（路網發展動畫）
+def line_graph(line):
+    """路線自己的相鄰表（含環線閉合、支線）。"""
+    g = defaultdict(list)
+    seqs = [line['stations'] + ([line['stations'][0]] if line['loop'] else [])] + line['branches']
+    for seq in seqs:
+        for a, b in zip(seq, seq[1:]):
+            g[a].append(b); g[b].append(a)
+    return g
+
+
+def line_path(g, a, b):
+    """路線內最短路徑（環線自動走短邊）。"""
+    prev, q = {a: None}, [a]
+    while q:
+        x = q.pop(0)
+        if x == b:
+            out = []
+            while x is not None:
+                out.append(x); x = prev[x]
+            return out[::-1]
+        for y in g[x]:
+            if y not in prev:
+                prev[y] = x; q.append(y)
+    return None
+
+
+def find_line(lines, key):
+    k = key.strip().lower()
+    for l in lines:
+        cands = [l['id'], l.get('code'), l.get('label'), l.get('name'), l.get('label_en')]
+        if any(c and c.lower() == k for c in cands):
+            return l
+    return None
+
+
+def resolve_seg(lines, row):
+    """row = dict(line, from, to, via)。回傳 (chains, 錯誤訊息)。chains 是站序清單的清單。"""
+    l = find_line(lines, row['line'])
+    if not l:
+        return None, f'找不到路線「{row["line"]}」'
+    if row['from'] == '全線':
+        seq = l['stations'] + ([l['stations'][0]] if l['loop'] else [])
+        return [seq] + [list(b) for b in l['branches']], None
+    g = line_graph(l)
+    pts = [row['from']] + ([row['via']] if row.get('via') else []) + [row['to']]
+    for s in pts:
+        if s not in g:
+            return None, f'{l["label"]} 沒有「{s}」這站'
+    chain = [pts[0]]
+    for a, b in zip(pts, pts[1:]):
+        p = line_path(g, a, b)
+        if not p:
+            return None, f'{l["label"]} 上 {a} 到 {b} 不相連'
+        chain += p[1:]
+    return [chain], None
+
+
+def parse_history(path):
+    """格式：
+    == 1 標題 | English title      （階段；標題可省）
+    紅線 獨居山 南薩伊             （路段：線名或代號、起站、迄站；也可寫 獨居山-南薩伊）
+    橘線 全線
+    環狀線 怡屋 中途島 經 獨居山   （環線或支線指定經過的站）
+    # 開頭是註解"""
+    stages, errs = [], []
+    for n, raw in enumerate(open(path, encoding='utf-8').read().splitlines(), 1):
+        ln = raw.strip()
+        if not ln or ln.startswith('#'):
+            continue
+        m = re.match(r'^==\s*(\S+)\s*(.*)$', ln)
+        if m:
+            title, _, en = m.group(2).partition('|')
+            stages.append(dict(n=m.group(1), title=title.strip() or None, title_en=en.strip() or None, segs=[]))
+            continue
+        if not stages:
+            errs.append(f'第 {n} 行：第一個路段之前要先有「== 階段」行'); continue
+        parts = ln.replace('—', ' ').replace('－', ' ').replace('-', ' ').split()
+        via = None
+        if '經' in parts:
+            i = parts.index('經'); via = parts[i + 1] if i + 1 < len(parts) else None; parts = parts[:i]
+        if len(parts) == 2 and parts[1] == '全線':
+            stages[-1]['segs'].append(dict(line=parts[0], **{'from': '全線', 'to': None, 'via': None}))
+        elif len(parts) == 3:
+            stages[-1]['segs'].append(dict(line=parts[0], **{'from': parts[1], 'to': parts[2], 'via': via}))
+        else:
+            errs.append(f'第 {n} 行看不懂：{raw!r}（格式：線名 起站 迄站）')
+    return stages, errs
+
+
+def resolve_history(data, stages):
+    """把每個路段解析成站序，回傳 (history, 報告)。"""
+    rep, out = [], []
+    for st in stages:
+        segs = []
+        for row in st['segs']:
+            chains, e = resolve_seg(data['lines'], row)
+            if e:
+                rep.append(f'錯誤：第 {st["n"]} 期 {row["line"]} {row["from"]} {row.get("to") or ""}：{e}'); continue
+            l = find_line(data['lines'], row['line'])
+            segs.append({**row, 'line': l['id'], 'chains': chains})
+        out.append(dict(n=st['n'], title=st.get('title'), title_en=st.get('title_en'), segs=segs))
+    return dict(stages=out), rep
+
+
+def history_coverage(data):
+    """回傳 (未涵蓋的區間, 重複通車的區間)。"""
+    allE = set()
+    for l in data['lines']:
+        g = line_graph(l)
+        for a in g:
+            for b in g[a]:
+                allE.add((l['id'], *sorted((a, b))))
+    seen, dup = set(), []
+    for st in data.get('history', {}).get('stages', []):
+        for sg in st['segs']:
+            for ch in sg['chains']:
+                for a, b in zip(ch, ch[1:]):
+                    e = (sg['line'], *sorted((a, b)))
+                    (dup.append((st['n'], e)) if e in seen else seen.add(e))
+    return sorted(allE - seen), dup
 
 
 # ---------------------------------------------------------------- check
@@ -312,6 +441,31 @@ def check(data):
     missing_map = [l['id'] for l in data['lines'] if l['id'] not in {i for i, _ in data['map']['lines']}]
     if missing_map:
         todo.append(f'路網圖缺這些路線的線形：{missing_map}')
+    if data.get('history', {}).get('stages'):
+        L = {l['id']: l for l in data['lines']}
+        for st in data['history']['stages']:
+            for sg in st['segs']:
+                l = L.get(sg['line'])
+                if not l:
+                    err.append(f'通車順序第 {st["n"]} 期：路線 {sg["line"]} 已不存在'); continue
+                g = line_graph(l)
+                for ch in sg['chains']:
+                    if any(b not in g.get(a, []) for a, b in zip(ch, ch[1:])):
+                        err.append(f'通車順序第 {st["n"]} 期：{l["label"]} {ch[0]}→{ch[-1]} 的站序跟目前路線對不上，請重跑 history')
+        miss, dup = history_coverage(data)
+        if miss:
+            by = defaultdict(list)
+            for lid, a, b in miss:
+                by[lid].append(f'{a}–{b}')
+            for lid, es in by.items():
+                todo.append(f'通車順序沒有涵蓋 {L[lid]["label"]}：{"、".join(es)}')
+        dg = defaultdict(list)
+        for n, (lid, a, b) in dup:
+            dg[(n, lid)].append(f'{a}–{b}')
+        for (n, lid), es in dg.items():
+            todo.append(f'通車順序第 {n} 期有 {len(es)} 段之前已經通車：{L[lid]["label"]} {"、".join(es[:3])}{" 等" if len(es) > 3 else ""}')
+    else:
+        todo.append('還沒有通車順序（路網發展動畫）：python update_network.py history index.html 通車順序.txt')
     auto = [s for s, v in data['stations'].items() if v.get('auto')]
     return err, todo, auto, names
 
@@ -322,6 +476,7 @@ def main():
     p = sub.add_parser('check'); p.add_argument('html')
     p = sub.add_parser('extract'); p.add_argument('html'); p.add_argument('json')
     p = sub.add_parser('inject'); p.add_argument('json'); p.add_argument('html')
+    p = sub.add_parser('history'); p.add_argument('html'); p.add_argument('order'); p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('merge'); p.add_argument('html'); p.add_argument('--aarc', required=True); p.add_argument('--svg')
     p.add_argument('--date'); p.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -342,6 +497,18 @@ def main():
         print(f'已寫入 {a.html}')
         return
     html, data = read_html(a.html)
+    if a.cmd == 'history':
+        stages, perr = parse_history(a.order)
+        hist, rep = resolve_history(data, stages)
+        rep = perr + rep
+        nseg = sum(len(s['segs']) for s in hist['stages'])
+        print(f'== 通車順序 ==\n{len(hist["stages"])} 期、{nseg} 個路段', *rep, sep='\n- ')
+        if any(x.startswith('錯誤') or '看不懂' in x or '要先有' in x for x in rep):
+            print('\n有錯誤，未寫入。'); sys.exit(1)
+        data['history'] = hist
+        if not a.dry_run:
+            write_html(a.html, html, data)
+            print(f'\n已寫入 {a.html}')
     if a.cmd == 'merge':
         svg = parse_svg(a.svg) if a.svg else None
         data, rep = merge(data, parse_aarc(a.aarc), svg, a.date)

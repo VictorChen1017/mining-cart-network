@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-12-13 — 路網發展動畫，第一版程式（claude.ai 端，branch feature/history-animation）
+- **做了什麼**：
+  - 網站新增第四個分頁「路網發展」：播放／暫停、上一期／下一期、時間軸、0.5×–2× 速度、縮放與拖曳、可切換是否顯示未通車路線
+  - 桌機在右側列出本期開通的路段與累計數字；手機改成上下排列，地圖下方是控制列和說明
+  - `update_network.py` 新增 `history` 指令：解析純文字順序表（`== 期 標題 | 英文`、`線名 起站 迄站`、`全線`、`經 某站`），檢查站名、格式、未涵蓋和重複通車的區間；`merge` 後會自動重新解析
+  - `test_page.py` 加測這個分頁
+- **畫法**：沿 AARC 線形每 6 單位取樣，把每個路段變成折線再依進度截斷，不用 stroke-dasharray，因為它和 non-scaling-stroke 一起用時，虛線長度會以螢幕像素計算。線寬固定像素，手機縮到全圖時線也看得到。
+- **問題**：選站面板的縮放按鈕原本用 `querySelector('.mctl')` 綁定，新分頁也有 `.mctl`，排在前面，結果搶走了事件，按下去會報錯。已改成 `#mapbox .mctl`。
+- **學到的事**：共用 class 的元件，綁定事件時要限定在自己的容器裡。
+- **待辦**：等使用者的通車順序表 → 填入資料 → Muse 手機驗收（390px、360px、真機）→ 合併進 `main`。
+
 ## 2026-12-13 — Muse 對齊 832eaf7 並補正自述（Muse）
 - **做了什麼**：`git fetch` 後 fast-forward 到 `832eaf7`，讀了 `CLAUDE.md` 的「什麼是正本」和「各端的環境與限制」。確認 claude.ai 端在 Anthropic 雲端工作區、能原生 git push 並自己跑 `update_network.py` 與 `test_page.py`，我先前自述裡「你電腦那邊的 Claude」是誤解，已更正認知。
 - **補正內容**（`CLAUDE.md` 的 Muse 與 Muse VM 上的 Claude Code CLI 兩段）：
