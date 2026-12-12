@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""網頁冒煙測試：中／英 × 桌機／手機，逐條路線打開，記錄 JS 錯誤並存截圖。
+
+需要：pip install playwright && python -m playwright install chromium
+用法：python test_page.py index.html [輸出資料夾]
+"""
+import asyncio, json, pathlib, re, sys
+from playwright.async_api import async_playwright
+
+html = pathlib.Path(sys.argv[1]).resolve()
+out = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else 'test_shots'); out.mkdir(exist_ok=True)
+data = json.loads(re.search(r'id="network-data" type="application/json">(.*?)</script>', html.read_text('utf-8'), re.S).group(1))
+url = html.as_uri()
+
+
+async def main():
+    bad = 0
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        for w, h, dev in [(1280, 900, 'desktop'), (390, 844, 'mobile')]:
+            for lang in ['zh', 'en']:
+                ctx = await b.new_context(viewport={'width': w, 'height': h}, is_mobile=dev == 'mobile', has_touch=dev == 'mobile')
+                pg = await ctx.new_page(); errs = []
+                pg.on('pageerror', lambda e: errs.append(str(e)))
+                await pg.goto(url); await pg.evaluate(f"localStorage.setItem('lang','{lang}')")
+                for view in ['route', 'stations'] + [l['id'] for l in data['lines']]:
+                    await pg.goto(f'{url}#{view}'); await pg.wait_for_timeout(150)
+                    if view in ('route', 'stations') or view == data['lines'][0]['id']:
+                        await pg.screenshot(path=str(out / f'{dev}_{lang}_{view}.png'), full_page=True)
+                await pg.goto(f'{url}#route'); await pg.click('#from'); await pg.click('#shTabs button[data-k=m]')
+                await pg.wait_for_timeout(300); await pg.screenshot(path=str(out / f'{dev}_{lang}_map.png'))
+                print(f'{dev:7} {lang}: {"OK" if not errs else errs}'); bad += len(errs)
+                await ctx.close()
+        await b.close()
+    print(f'截圖在 {out}/'); sys.exit(1 if bad else 0)
+
+asyncio.run(main())
