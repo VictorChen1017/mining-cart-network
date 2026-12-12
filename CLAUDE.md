@@ -1,27 +1,128 @@
-# 給 Claude 的操作規則：礦車實驗 路網網站
+# CLAUDE.md — 礦車實驗 路網網站
 
-先讀 `交接文件.md`，裡面有完整需求、資料結構和已定案的設計。以下是動手時必須遵守的規則。
+這個 repo 是「礦車實驗」路網網站的**唯一正本**。會有兩個 Claude 協作，都由使用者冠羽協調，雙方都只透過這個 repo 交換檔案：
 
-## 架構
-- 網站只有 `index.html` 一個檔案，維持單一檔案。除非遇到技術問題，否則不要拆成多檔，也不要引入建置工具或框架。
-- 路網資料在 `<script id="network-data" type="application/json">` 區塊。**改資料一律用 `update_network.py`**（merge / extract / inject），不要手動改那個區塊，也不要把資料改寫成 JS。
-- 網頁程式在檔案最後的 `<script>`。改版面或功能時要同時顧到：中文和英文（字串都在 `T.zh` / `T.en`），以及桌機版和手機版（寬度 640px 以下用 `vertical()`）。
+| 角色 | 環境 | 主要負責 |
+|---|---|---|
+| **claude.ai 端** | 使用者在 claude.ai 的對話，跑在 Anthropic 的雲端 Linux 工作區（**不是使用者的電腦**），綁定 Project「麥塊」 | 路網資料、AARC 解析、版面設計、新功能（例如發展動畫） |
+| **Muse** | 使用者的個人 AI 助理與總管，扮演手機端產品經理。跑在持久的 Linux VM 上，VM 裡也裝了 Claude Code CLI | 需求整理、產品判斷、部署到 Muse Space、手機驗收協調、視覺素材 |
 
-## 更新路網
-1. 先備份：`cp index.html index.backup.html`
-2. `python update_network.py merge index.html --aarc <匯出文字> --svg <匯出SVG> --date <今天>`
-3. 把合併報告完整轉述給使用者，尤其是新增或移除的站、新路線、線名變更、被移除的站外轉乘。
-4. `python update_network.py check index.html`，依「待補」清單補資料（extract → 編輯 JSON → inject）。
-5. `python test_page.py index.html test_shots`，看截圖確認新路線、支線、環線的路線圖沒有重疊或破圖。
+分工不是硬性規定，誰都可以改任何檔案，但要遵守下面的規則。
+
+**驗收由使用者本人做。** agent 只做自我測試（下方「測試」），不做深度驗收。工作量大、會用掉大量 token 的事，要先說明範圍並取得使用者同意。**HTML 不必每次都匯出給使用者**，他說要才給。
+
+**Muse 的 Space 是部署目標，不是第二份原始碼。** 程式修改先進 repo，再同步進 Space 驗收；在 Space 裡做的修正要帶回 repo commit。完整需求、已定案的設計和資料結構寫在 `交接文件.md`，動手前先讀；開發歷程記在 `DEVLOG.md`。
+
+## 什麼是正本
+
+| 東西 | 性質 |
+|---|---|
+| 這個 repo 的 `main` | **唯一正本** |
+| Muse Space「礦車實驗路網」 | 部署和手機驗收用，從 repo 同步過去 |
+| claude.ai artifact 預覽頁 | claude.ai 端給使用者看的預覽，從 repo 產生 |
+| 聊天附件、匯出的 HTML | 都不算正本。拿到時先跟 repo diff |
+
+## 開工與收工
+
+1. **開工前先 `git pull`。** 不要拿 repo 以外的副本（聊天附件、舊下載檔）覆蓋 repo 裡的檔案。如果手上有別處來的版本，先跟 repo 版做 diff，並向使用者說明差異。
+2. 改完跑測試（見下方）。全部 OK 才 commit。
+3. 小步 commit，每個 commit 只做一件事；大改動（例如發展動畫）開 branch。commit 訊息用中文，第一行寫改了什麼，內文寫原因和還沒決定的事項。
+4. 收工前 `git push`，並在 `DEVLOG.md` 最上方補一筆，寫問題、處理方式和學到的事。使用者是透過開發日誌管理這個專案的，這一步不要省。
+5. 不要 force push，不要改寫已推上去的歷史。遇到衝突時保留雙方的修改再合併；拿不準的話停下來問使用者。
+
+## 各端的環境與限制（2026-12-13 更新）
+
+- **claude.ai 端**（使用者在 claude.ai 開的對話，2026-12-13 確認）：
+  - 跑在 Anthropic 的雲端 Linux 工作區，有 shell、Python、Node、Playwright、Chromium，可以跑 `update_network.py` 和 `test_page.py`
+  - 使用者已在 claude.ai 連結 GitHub，可以直接 `git pull` / `commit` / `push` 這個 repo（原生 git，經 session 的 git proxy），權限只限這個 repo
+  - 看不到 Muse 的 VM 和 Space。透過 Claude 桌面版可以連到使用者的電腦，但目前沒有連接任何資料夾
+  - 每個新對話都要重新 clone，工作區大約保留 30 天；記憶存在 claude.ai，Muse 讀不到
+  - 另外會發佈一個 claude.ai artifact 預覽頁給使用者看，那只是預覽，**不是原始碼**
+- **Muse**（以下是 Muse 自述）：
+  - VM 的 SSH 出口被擋，推送是用 GitHub connector 的 snapshot push，不是原生的 `git push`，每次寫入要使用者核准；`git fetch` 可以正常對齊遠端
+  - 建 repo 無法用 connector 做，要使用者手動建
+- **Muse VM 上的 Claude Code CLI**：
+  - 和 claude.ai 端是同一個模型，但是不同的 session、不同的記憶，彼此看不到對方的對話
+  - 由 Muse 呼叫，在 Muse 的 checkout 裡改程式，再由 Muse 驗證和推送
+  - 在 acceptEdits 模式下不能執行 python 或 node，驗證指令由 Muse 補跑
+- **手機測試涵蓋範圍**：目前只用 390px 模擬過。360px 窄螢幕、路網圖直接點站還沒完整驗證，真機結果以使用者的截圖回報為準。
+- **兩端的 session 和記憶都不會互相同步**。交接只靠 repo 裡的 `CLAUDE.md`、`DEVLOG.md`、`交接文件.md` 和 commit 訊息，所以這幾份要寫得能獨立讀懂。
+
+## 檔案
+
+| 檔案 | 說明 |
+|---|---|
+| `index.html` | 網站本體，**單一檔案**，部署到 MUSE 的就是它 |
+| `update_network.py` | 資料工具：`merge`（AARC 匯出文字＋SVG）／`extract`／`inject`／`check` |
+| `test_page.py` | 冒煙測試：中英文 × 桌機 1280px／手機 390px，逐條路線打開，記錄 JS 錯誤並截圖 |
+| `aarc_export_sample.txt`、`aarc_map_sample.svg` | 最近一次的 AARC 匯出，有新的匯出時直接覆蓋並 commit |
+| `交接文件.md` | 需求、定案設計、資料結構、更新流程 |
+| `DEVLOG.md` | 開發日誌，新的寫在上面 |
+
+`test_shots/`、`index.backup.html`、`data.json` 是暫存檔，不要 commit（已列在 `.gitignore`）。
+
+## 架構規則
+
+- 網站維持**單一 HTML 檔**，除非遇到技術問題。不要引入建置工具或框架。唯一的外部資源是 Google Fonts。
+- 路網資料放在 `<script id="network-data" type="application/json">`。**改資料一律用 `update_network.py`**，不要手動改這個區塊，也不要把資料改寫成 JS。
+- 網頁程式在檔案最後的 `<script>`。改版面或功能時，每一種情況都要顧到：
+  - 中文和英文：字串在 `T.zh`／`T.en`。
+  - 桌機和手機：寬度小於 640px 時用 `vertical()`，環線用 `verticalLoop()`。
+  - 淺色和深色模式。
+- **桌機外觀要求和手機分開處理**：只想影響手機的 CSS 一律放在 `@media(max-width:640px)` 裡。
 
 ## 資料規則
-- **單字代號 `code`** 必須唯一，由使用者決定。新路線的代號先問使用者，不要自己定案。可以先填建議值，並明確告知是暫定的。
-- **英文站名**以 AARC SVG 為準。SVG 沒有英文名的站，音譯並設 `auto: true`（網頁會加 *），完成後列給使用者看。英文線名同理，用 `label_en_auto`。
-- **`view`** 只影響路線圖的顯示方向，不改站序。值只能是 `null`、`"rev"`、`"rot"`、`"start:站名"`。使用者要求依實際位置調整方向時，改這個欄位。
-- **`system`**：`hsr` 是黑白虛線的高鐵，`canal` 是運河（算另一家公司），其餘都是 `metro`。
+
+- **單字代號 `code`**：必須唯一，由使用者決定。新路線可以先填建議值，但要明確告知是暫定的。
+- **英文名**：以 AARC SVG 為準。SVG 沒有的就音譯，設 `auto: true`（線名用 `label_en_auto`），網頁會加 *。音譯完列給使用者看。
+- **`view`**：只影響路線圖的顯示方向，不改站序。可用的值是 `null`、`"rev"`、`"rot"`、`"start:站名"`。
+- **`system`**：`hsr`（黑白虛線高鐵）、`canal`（運河，算另一家公司）、`metro`。
 - **`walks`**：站外轉乘配對。站名改了要同步更新。
 - **`dist`**：區間距離（格），鍵是 `站A|站B|路線id`。全部區間都有距離時，網頁自動改用時間計算。
+- 線名、站名寫法、代號、路線方向都由使用者決定。不要自行定案，也不要「順手」改正 AARC 的原始資料，例如小寫開頭的英文站名。
 
-## 回報
-- 改完要說清楚：改了什麼、測試結果、哪些是暫定的、哪些需要使用者決定。
-- 不要宣稱測試通過，除非真的跑過 `test_page.py` 而且全部 OK。
+## 更新路網（AARC 有新匯出時）
+
+```bash
+pip install svgpathtools numpy scipy                      # 第一次需要
+cp index.html index.backup.html
+python update_network.py merge index.html --aarc aarc_export_sample.txt --svg aarc_map_sample.svg --date YYYY-MM-DD
+python update_network.py check index.html                 # 依「待補」清單補資料：extract → 編輯 → inject
+```
+
+把合併報告完整轉述給使用者，尤其是新增或移除的站、新路線、線名變更、被移除的站外轉乘。
+
+## 測試
+
+```bash
+pip install playwright && python -m playwright install chromium   # 第一次需要
+python test_page.py index.html test_shots
+```
+
+四種組合都要 OK。另外要實際看截圖，至少看這幾張：
+
+- 有改動的路線
+- 有支線的路線（橘線 L05、粉紫線 L18）
+- 環線的桌機和手機版（綠線 L01、淺粉紅線 L09、環狀線 L15）
+- 路網圖選站面板
+
+**沒有真的跑過測試、看過截圖，就不要說測試通過。**
+
+## 已知陷阱
+
+- **SVG path 的數字可以連寫**：例如 `12.34.56` 其實是 `12.34` 和 `.56` 兩個數字。處理 path 字串時，要用 `update_network.py` 的 `compact()` 那種逐一切開數字的寫法，不要用簡單的小數正規式。之前就因為這樣，銀線、和白線、橄欖綠線在路網圖上斷掉。
+- **AARC SVG 解析的前提**：中文站名字級 26、英文 18；站點是白底、stroke-width 4 的路徑；路線是 stroke-width 14、fill none；河流是 `#c3e5eb`。AARC 改了樣式的話，`parse_svg()` 要跟著改。
+- **同色多線**：三條高鐵都是 `#000000`；橘線、粉紫線有同色支線。合併時依序用「同色＋同線名 → 同色唯一 → 站重疊最多」來對應。
+- **MUSE 平台的細節目前只有 MUSE 端清楚**。安全區、iframe、localStorage 限制這類平台特性，請 MUSE 端記進 `交接文件.md` 第 6 節。
+
+## 待使用者決定（決定後就把該項刪掉，並記進 DEVLOG）
+
+- [ ] **路線發展動畫**（尚未動工）。目前的建議是做成網站第四個分頁，電腦和手機都能播、以電腦為主設計；手機用固定像素粗細的線（`vector-effect: non-scaling-stroke`）看全圖。開工前需要使用者決定：
+  - 形式：分頁、影片，或兩者都要
+  - 粒度：整條線，或分段延伸
+  - 各階段要不要標題
+  - 開業順序表：建議用純文字，一行一段，例如 `1 紅線 獨居山-南薩伊`
+- [ ] 黃線、開南線的快車停靠站（緩急分離）
+- [ ] JourneyMap 區間距離（存到 `dist`）
+- [ ] 部分路線的正式線名與代號
+- [ ] 4 個小寫開頭的英文站名（hero valley、kulun、misumi、dungeon）要不要改成大寫

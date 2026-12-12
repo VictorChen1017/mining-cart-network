@@ -3,3 +3,5 @@ test_shots/
 __pycache__/
 *.tmp.js
 .DS_Store
+*.backup.html
+data.json

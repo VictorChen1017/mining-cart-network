@@ -15,7 +15,8 @@ Minecraft 存檔「礦車實驗」的鐵路路網網站：26 條線、258 站，
 | `test_page.py` | 冒煙測試：中英文 × 桌機手機，記錄 JS 錯誤並存截圖 |
 | `aarc_export_sample.txt` / `aarc_map_sample.svg` | 目前版本的 AARC 匯出範例兼備份 |
 | `交接文件.md` | 完整需求、已定案設計與更新流程 |
-| `CLAUDE.md` | 給 Claude CLI 的操作規則 |
+| `CLAUDE.md` | 兩端 AI（claude.ai 端、Muse）的協作與操作規則 |
+| `DEVLOG.md` | 開發日誌（新的在上） |
 
 ## 協作同步
 
