@@ -176,6 +176,10 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
 #hNow{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;color:var(--ink)}
 #hNow .chip{font-size:11px;padding:0 6px}
 #hNow b{font-size:13px}
+#hNow .hall{flex-basis:100%}
+#hNow .hchips{display:flex;flex-wrap:wrap;gap:2px 3px}
+#hNow .hchips .chip{font-size:7px;padding:0 3px;line-height:1.6;gap:2px}
+#hNow .hchips .chip *{font-size:inherit;padding:0 2px 0 0;line-height:inherit}
 #hNow small{color:var(--mute);font-size:11.5px}
 #hUnder{display:grid;gap:6px;margin-top:8px}
 #hUnder .hov{position:static;max-width:none;background:var(--soft)}
@@ -961,7 +965,7 @@ function hNow() {                                                // 圖例（地
   const el = document.getElementById('hNow'), cur = hx.chains[Math.min(hx.i, HS.length - 1)] || [];
   if (!HS.length || !hx.legend) { el.hidden = true; return; } el.hidden = false;
   if (hx.p <= 0) { el.innerHTML = `<small>${t('hReady')}</small>`; return; }
-  if (hx.mode !== 'seq') { el.innerHTML = `<b>${t('hAllNow', cur.length)}</b>${[...new Set(cur.map(c => c.line))].map(chip).join('')}`; return; }
+  if (hx.mode !== 'seq') { el.innerHTML = `<b class="hall">${t('hAllNow', cur.length)}</b><span class="hchips">${[...new Set(cur.map(c => c.line))].map(chip).join('')}</span>`; return; }
   const c = cur[hx.curChain < 0 ? cur.length - 1 : hx.curChain]; if (!c) { el.innerHTML = ''; return; }
   const k = c.kind === 'ext' ? t('hExt', c.nNew) : c.kind === 'join' ? t('hJoin', c.nNew) : t('hNew', c.st.length);
   el.innerHTML = `${chip(c.line)}<b>${esc(sn(c.st[0][0]))} → ${esc(sn(c.st.at(-1)[0]))}</b><small>${esc(k)}</small>`;
@@ -1324,11 +1328,11 @@ function vLegend(S, p) {
   const c = S.cur[S.curChain < 0 ? S.cur.length - 1 : S.curChain]; if (!c) return null;
   return {c, k: c.kind === 'ext' ? t('hExt', c.nNew) : c.kind === 'join' ? t('hJoin', c.nNew) : t('hNew', c.st.length)};
 }
-function vChip(ctx, id, x, y, sc) {                               // 圖例中的路線標籤：代號｜線名
-  const l = L[id], px = 22 * sc, txt = `${l.code}｜${lname(id)}`;
-  ctx.font = vFont(px, 700); const w = ctx.measureText(txt).width + 20 * sc, h = 36 * sc;
-  ctx.fillStyle = l.color; ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, 6 * sc); ctx.fill();
-  vText(ctx, txt, x + 10 * sc, y, px, ink(l.color), null);
+function vChip(ctx, id, x, y, sc, k = 1) {                        // 圖例中的路線標籤：代號｜線名；k 是縮放（整期同時用 0.55）
+  const l = L[id], px = 22 * sc * k, txt = `${l.code}｜${lname(id)}`;
+  ctx.font = vFont(px, 700); const w = ctx.measureText(txt).width + 20 * sc * k, h = 36 * sc * k;
+  ctx.fillStyle = l.color; ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, 6 * sc * k); ctx.fill();
+  vText(ctx, txt, x + 10 * sc * k, y, px, ink(l.color), null);
   return w;
 }
 function vLegendDraw(ctx, g, a, sc, col, boxW) {
@@ -1341,13 +1345,13 @@ function vLegendDraw(ctx, g, a, sc, col, boxW) {
   let x = right ? a.x + boxW - Math.min(w, boxW) : a.x;
   if (g.all) {                                                    // 整期同時：標籤放不下就換行，最多四行
     x = a.x; vText(ctx, parts[0], x, y, 24 * sc, col.ink, col.bg);
-    let cx = x, cy = y + 46 * sc, row = 0;
+    const k = 0.55; let cx = x, cy = y + 34 * sc, row = 0;
     for (const id of ids) {
-      ctx.font = vFont(22 * sc, 700); const cw = ctx.measureText(`${L[id].code}｜${lname(id)}`).width + 20 * sc;
-      if (cx + cw > a.x + boxW && cx > x) { cx = x; cy += 44 * sc; if (++row > 3) break; }
-      cx += vChip(ctx, id, cx, cy, sc) + 8 * sc;
+      ctx.font = vFont(22 * sc * k, 700); const cw = ctx.measureText(`${L[id].code}｜${lname(id)}`).width + 20 * sc * k;
+      if (cx + cw > a.x + boxW && cx > x) { cx = x; cy += 26 * sc; if (++row > 3) break; }
+      cx += vChip(ctx, id, cx, cy, sc, k) + 5 * sc;
     }
-    return 46 * sc + (row + 1) * 44 * sc;
+    return 34 * sc + (row + 1) * 26 * sc;
   }
   x += vChip(ctx, ids[0], x, y, sc) + 14 * sc;
   vText(ctx, parts[0], x, y, 24 * sc, col.ink, col.bg); ctx.font = vFont(24 * sc, 700); x += ctx.measureText(parts[0]).width + 14 * sc;
