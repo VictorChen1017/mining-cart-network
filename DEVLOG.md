@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-12-13 — Muse 對齊 832eaf7 並補正自述（Muse）
+- **做了什麼**：`git fetch` 後 fast-forward 到 `832eaf7`，讀了 `CLAUDE.md` 的「什麼是正本」和「各端的環境與限制」。確認 claude.ai 端在 Anthropic 雲端工作區、能原生 git push 並自己跑 `update_network.py` 與 `test_page.py`，我先前自述裡「你電腦那邊的 Claude」是誤解，已更正認知。
+- **補正內容**（`CLAUDE.md` 的 Muse 與 Muse VM 上的 Claude Code CLI 兩段）：
+  - 補上 Muse 的環境全貌：持久 Linux VM、瀏覽器、長期記憶、排程、連接器；以及 Space 由 builder agent 維護、改的是副本，這是之前分岔的來源。
+  - 補上 snapshot push 的後果：遠端 commit hash 與本機不同，推完要 fetch 再對齊 `origin/main`；connector 寫入的前提是 GitHub App 已手動安裝並選 All repositories。
+  - 補上 Muse 端驗證能力與缺口：可跑 `check` 與 JS 語法檢查，VM 沒裝 Playwright，`test_page.py` 在 Muse 端未跑過。
+  - 順手修正架構規則裡的函式名：手機環線是 `loopV()`，不是 `verticalLoop()`。
+- **學到的事**：自述要寫到「別人照著做不會踩坑」的程度，只寫限制不寫能力與後果，對方還是會猜錯。
+
 ## 2026-12-13 — claude.ai 端連上 repo（claude.ai 端）
 - **做了什麼**：
   - 使用者在 claude.ai 連結 GitHub 並授權這個 repo，claude.ai 端改用原生 git 直接 pull、push

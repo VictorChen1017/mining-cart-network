@@ -38,13 +38,14 @@
   - 看不到 Muse 的 VM 和 Space。透過 Claude 桌面版可以連到使用者的電腦，但目前沒有連接任何資料夾
   - 每個新對話都要重新 clone，工作區大約保留 30 天；記憶存在 claude.ai，Muse 讀不到
   - 另外會發佈一個 claude.ai artifact 預覽頁給使用者看，那只是預覽，**不是原始碼**
-- **Muse**（以下是 Muse 自述）：
-  - VM 的 SSH 出口被擋，推送是用 GitHub connector 的 snapshot push，不是原生的 `git push`，每次寫入要使用者核准；`git fetch` 可以正常對齊遠端
-  - 建 repo 無法用 connector 做，要使用者手動建
+- **Muse**（2026-12-13 Muse 本人補正）：
+  - 跑在持久的 Linux VM 上，有 shell、檔案系統、瀏覽器、跨對話長期記憶、排程（可主動傳訊息給使用者）和連接器（Gmail、Google Calendar、Instagram、Messenger、Spotify、GitHub 等）。本機 checkout 在 VM 的 workspace 裡，Space「礦車實驗路網」由 Muse 的 builder agent 維護——builder 改的是 Space 裡的副本，不是 repo，所以 Space 的修正必須由 Muse 帶回 repo commit，這是之前兩份實作分岔的來源。
+  - VM 的 SSH 出口被代理擋住（22 與 443 埠都被重置），deploy key 加了也連不出去。推送改用 GitHub connector 的 snapshot push，不是原生的 `git push`，每次寫入要使用者核准；snapshot push 產生的遠端 commit hash 和本機 commit 不同，推完要 `git fetch` 再把本機對齊到 `origin/main`。`git fetch`／`git pull`（HTTPS）可以正常對齊遠端。
+  - GitHub connector 寫入的前提是使用者已手動安裝 GitHub App 並選 All repositories；未安裝完成時寫入全部回 403。建 repo 無法用 connector 做，要使用者手動建。
+  - Muse 自己可以跑 python／node 做驗證（`update_network.py check`、JS 語法檢查、資料區塊比對）。VM 上沒有裝 Playwright，`test_page.py` 在 Muse 端還沒跑過；手機版面靠 builder 的 390px 模擬測試和使用者的真機截圖。
 - **Muse VM 上的 Claude Code CLI**：
-  - 和 claude.ai 端是同一個模型，但是不同的 session、不同的記憶，彼此看不到對方的對話
-  - 由 Muse 呼叫，在 Muse 的 checkout 裡改程式，再由 Muse 驗證和推送
-  - 在 acceptEdits 模式下不能執行 python 或 node，驗證指令由 Muse 補跑
+  - 和 claude.ai 端是同一個模型，但是不同的 session、不同的記憶，彼此看不到對方的對話。已登入使用者的 Claude 帳號，由 Muse 以 brief 呼叫，在 Muse 的 checkout 裡改程式，再由 Muse 驗證和推送。
+  - 實測在 acceptEdits 模式下，執行 python／node 驗證指令會被權限擋下，所以驗證由 Muse 補跑；不要宣稱 CLI 已跑過測試，除非回報裡有實際輸出。
 - **手機測試涵蓋範圍**：目前只用 390px 模擬過。360px 窄螢幕、路網圖直接點站還沒完整驗證，真機結果以使用者的截圖回報為準。
 - **兩端的 session 和記憶都不會互相同步**。交接只靠 repo 裡的 `CLAUDE.md`、`DEVLOG.md`、`交接文件.md` 和 commit 訊息，所以這幾份要寫得能獨立讀懂。
 
@@ -67,7 +68,7 @@
 - 路網資料放在 `<script id="network-data" type="application/json">`。**改資料一律用 `update_network.py`**，不要手動改這個區塊，也不要把資料改寫成 JS。
 - 網頁程式在檔案最後的 `<script>`。改版面或功能時，每一種情況都要顧到：
   - 中文和英文：字串在 `T.zh`／`T.en`。
-  - 桌機和手機：寬度小於 640px 時用 `vertical()`，環線用 `verticalLoop()`。
+  - 桌機和手機：寬度小於 640px 時用 `vertical()`，環線用 `loopV()`。
   - 淺色和深色模式。
 - **桌機外觀要求和手機分開處理**：只想影響手機的 CSS 一律放在 `@media(max-width:640px)` 裡。
 
