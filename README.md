@@ -13,6 +13,7 @@ Minecraft 存檔「礦車實驗」的鐵路路網網站：26 條線、258 站，
 | `index.html` | 網站本體（單一檔案） |
 | `update_network.py` | 用 AARC 匯出檔更新路網、檢查資料完整性 |
 | `test_page.py` | 冒煙測試：中英文 × 桌機手機，記錄 JS 錯誤並存截圖 |
+| `minescript/` | 在遊戲裡搭礦車量站距的腳本與使用說明（見 `minescript/使用說明.md`） |
 | `aarc_export_sample.txt` / `aarc_map_sample.svg` | 目前版本的 AARC 匯出範例兼備份 |
 | `交接文件.md` | 完整需求、已定案設計與更新流程 |
 | `CLAUDE.md` | 兩端 AI（claude.ai 端、Muse）的協作與操作規則 |

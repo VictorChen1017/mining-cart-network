@@ -54,7 +54,9 @@
 | 檔案 | 說明 |
 |---|---|
 | `index.html` | 網站本體，**單一檔案**，部署到 MUSE 的就是它 |
-| `update_network.py` | 資料工具：`merge`（AARC 匯出文字＋SVG）／`history`（通車順序）／`extract`／`inject`／`check` |
+| `update_network.py` | 資料工具：`merge`（AARC 匯出文字＋SVG）／`history`（通車順序）／`dist`（併入實測站距）／`mclines`／`extract`／`inject`／`check` |
+| `minescript/` | 遊戲內量站距的 Minescript 腳本 `ride_record.py`、路線清單 `mc_lines.json`、模擬測試、使用說明、高鐵運河手填表 |
+| `ride_logs/` | 搭車記錄原始檔（`.json`），用 `dist` 併入 |
 | `test_page.py` | 冒煙測試：中英文 × 桌機 1280px／手機 390px，逐條路線打開，記錄 JS 錯誤並截圖 |
 | `aarc_export_sample.txt`、`aarc_map_sample.svg` | 最近一次的 AARC 匯出，有新的匯出時直接覆蓋並 commit |
 | `交接文件.md` | 需求、定案設計、資料結構、更新流程 |
@@ -79,7 +81,9 @@
 - **`view`**：只影響路線圖的顯示方向，不改站序。可用的值是 `null`、`"rev"`、`"rot"`、`"start:站名"`。
 - **`system`**：`hsr`（黑白虛線高鐵）、`canal`（運河，算另一家公司）、`metro`。
 - **`walks`**：站外轉乘配對。站名改了要同步更新。
-- **`dist`**：區間距離（格），鍵是 `站A|站B|路線id`。全部區間都有距離時，網頁自動改用時間計算。
+- **`dist`**：區間距離（格），鍵是 `站A|站B|路線id`（兩個方向都認，同一區間只存一筆）。全部區間都有距離時，網頁自動改用時間計算。用 `python update_network.py dist index.html ride_logs/*.json minescript/高鐵運河站距_手填.csv` 併入；有 `jump` 標記的區間預設不併。
+- **`coords`**：遊戲內停車座標 `{站名: {路線id: [x, y, z]}}`，由 `dist` 從搭車記錄寫入，網頁目前沒用到，留給之後校正位置。
+- **改了路線或站名後**，重跑 `python update_network.py mclines index.html minescript/mc_lines.json`，並請使用者把新的 `mc_lines.json` 複製進遊戲的 minescript 資料夾。
 - 線名、站名寫法、代號、路線方向都由使用者決定。不要自行定案，也不要「順手」改正 AARC 的原始資料，例如小寫開頭的英文站名。
 
 ## 更新路網（AARC 有新匯出時）
@@ -240,6 +244,6 @@ python test_page.py index.html test_shots
   - 匯出影片：已做（見上方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
 - [ ] **完整改線紀錄**：使用者稍後提供。到時把第 8、9、10 期等依實際改線改寫（例如阿卡林格勒–花之塔目前第 9 期寫紅線，實際是第 8 期中灰線、第 10 期改歸紅線）。branch `feature/history-reroute` 的機制尚未實測（見 DEVLOG）。
 - [ ] 黃線、開南線的快車停靠站（緩急分離）
-- [ ] JourneyMap 區間距離（存到 `dist`）
+- [ ] 實測區間距離（存到 `dist`）：量測腳本在 `minescript/`（branch `feature/ride-distance`），等使用者在遊戲裡試搭。高鐵、運河由使用者自己量，填 `minescript/高鐵運河站距_手填.csv`
 - [ ] 部分路線的正式線名與代號
 - [ ] 4 個小寫開頭的英文站名（hero valley、kulun、misumi、dungeon）要不要改成大寫
