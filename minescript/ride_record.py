@@ -1,0 +1,523 @@
+"""礦車站距記錄腳本（Minescript）
+
+在遊戲裡坐上礦車、停在起站，然後在聊天框輸入：
+    \\ride_record 黃 穆勒 海角鎮
+腳本會一路記錄礦車走過的軌道長度（每 0.05 秒累加一次，不是兩站直線距離），
+每到一站就記下站距和停車座標，結果存在這個資料夾的 ride_logs/。
+
+用法（站名也可以用站序數字，1 是第一站）：
+    \\ride_record <路線> <起站> <終站> [經某站] [--night-ok] [--no-hit]
+    \\ride_record <路線>                     只列出這條線的站
+路線可以寫單字代號（黃）、線名（黃線）或內部編號（L04）。
+環線要指定方向：第四個參數寫起站的下一站，或要經過的站。
+    \\ride_record 綠 新都敏 新都敏 豐都       綠線繞一整圈，往豐都方向
+停止：\\killjob -1（已記好的區間會保留）
+
+說明文件：同資料夾的「使用說明.md」。
+"""
+import csv, datetime, json, math, os, re, sys, time
+from collections import deque
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LINES_FILE = os.path.join(HERE, 'mc_lines.json')
+OUT_DIR = os.path.join(HERE, 'ride_logs')
+
+CFG = dict(
+    poll=0.05,          # 取樣間隔（秒）
+    stop_window=0.6,    # 判斷停車的觀察時間（秒）
+    stop_eps=0.12,      # 觀察時間內移動少於這個距離（格）就算停車
+    move_eps=0.6,       # 離開停車點超過這個距離（格）就算發車
+    min_leg=6.0,        # 離上一站少於這個距離的停車不算新的一站
+    auto_wait=6.0,      # 到站後等這麼久沒發車，就去按按鈕
+    button_tries=2,     # 最多按幾次按鈕
+    feature_r=4,        # 找感應鐵軌／按鈕的範圍（格）
+    jump=40.0,          # 一次取樣移動超過這個距離視為瞬移（標記可疑）
+    mob_r=3.5,          # 停車時，這個範圍內的動物算擋路
+    stall_tries=3,      # 擋路時最多處理幾輪
+    remind=45.0,        # 暫停時多久提醒一次
+)
+EXPRESS = {'L03', 'L04'}   # 開南線、黃線：晚上跑快車，要白天量
+PUSHABLE = re.compile(r'(cow|sheep|pig|chicken|goat|rabbit|mooshroom|horse|donkey|mule|llama|camel|turtle|frog|armadillo)', re.I)
+IGNORE_ENT = re.compile(r'(minecart|player|item|experience|arrow|trident|painting|frame|armor_stand|marker|display|interaction|boat|raft|firework|snowball|egg|pearl|potion|lightning|bobber|leash)', re.I)
+
+
+# ------------------------------------------------------------------ 路線
+def load_lines(path=LINES_FILE):
+    return json.load(open(path, encoding='utf-8'))['lines']
+
+
+def find_line(lines, key):
+    k = key.strip().lower()
+    for l in lines:
+        for c in (l['id'], l.get('code'), l.get('label')):
+            if c and (c.lower() == k or re.sub('線$', '', c.lower()) == re.sub('線$', '', k)):
+                return l
+    return None
+
+
+def all_stations(l):
+    seen = list(l['stations'])
+    for b in l['branches']:
+        seen += [s for s in b if s not in seen]
+    return seen
+
+
+def station_arg(l, s):
+    """站名，或站序數字（1 起算，依 all_stations 的順序）。"""
+    names = all_stations(l)
+    if s.isdigit() and s not in names:
+        i = int(s) - 1
+        if 0 <= i < len(names):
+            return names[i]
+        raise ValueError(f'{l["label"]}只有 {len(names)} 站，沒有第 {s} 站')
+    if s not in names:
+        raise ValueError(f'{l["label"]}沒有「{s}」這一站')
+    return s
+
+
+def route_for(l, start, end, via=None):
+    """回傳要搭的站序。環線用方向（via）選邊；支線線路照路線圖走唯一路徑。"""
+    if l['loop'] and not l['branches']:
+        cyc, n = l['stations'], len(l['stations'])
+        i, j = cyc.index(start), cyc.index(end)
+        def walk(step):
+            out, k = [start], i
+            while True:
+                k = (k + step) % n
+                out.append(cyc[k])
+                if k == j:
+                    return out
+        fw, bw = walk(1), walk(-1)
+        if via:
+            if start == end:
+                c = [p for p in (fw, bw) if p[1] == via]
+            else:
+                c = [p for p in (fw, bw) if via in p[1:-1]]
+            if len(c) != 1:
+                raise ValueError(f'看不出「經 {via}」是哪個方向')
+            return c[0]
+        if start == end:
+            raise ValueError('環線繞一圈要指定方向：第四個參數寫起站的下一站')
+        return fw if len(fw) <= len(bw) else bw
+    g = {}
+    for seq in [l['stations'] + ([l['stations'][0]] if l['loop'] else [])] + l['branches']:
+        for a, b in zip(seq, seq[1:]):
+            g.setdefault(a, []).append(b); g.setdefault(b, []).append(a)
+    def bfs(a, b):
+        prev, q = {a: None}, deque([a])
+        while q:
+            x = q.popleft()
+            if x == b:
+                out = []
+                while x is not None:
+                    out.append(x); x = prev[x]
+                return out[::-1]
+            for y in g.get(x, []):
+                if y not in prev:
+                    prev[y] = x; q.append(y)
+        return None
+    if via:
+        p1, p2 = bfs(start, via), bfs(via, end)
+        path = p1 + p2[1:] if p1 and p2 else None
+    else:
+        path = bfs(start, end)
+    if not path or len(path) < 2:
+        raise ValueError(f'{start} 到 {end} 在{l["label"]}上找不到路')
+    return path
+
+
+# ------------------------------------------------------------------ 小工具
+def dist3(a, b):
+    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+
+def blk(p):
+    return [math.floor(p[0]), math.floor(p[1]), math.floor(p[2])]
+
+
+def _get(o, k):
+    if o is None:
+        return None
+    return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
+
+
+# ------------------------------------------------------------------ 遊戲介面（Minescript）
+class MinescriptGame:
+    """把 Minescript 的函式包成記錄器要用的幾個動作。測試時換成模擬版。"""
+    def __init__(self):
+        import minescript as m
+        self.m = m
+        self.cart = None
+        self.me = None
+
+    def now(self): return time.monotonic()
+    def sleep(self, s): time.sleep(s)
+    def echo(self, msg): self.m.echo(msg)
+    def log(self, msg):
+        try: self.m.log(msg)
+        except Exception: pass
+
+    def find_cart(self):
+        """回傳玩家坐著的礦車 uuid；沒坐車回傳 None。"""
+        self.me = uid = _get(self.m.player(), 'uuid')
+        for e in self.m.entities(type='.*minecart.*', max_distance=4, sort='nearest'):
+            ps = _get(e, 'passengers') or []
+            if uid and uid in ps:
+                self.cart = _get(e, 'uuid'); return self.cart
+        return None
+
+    def cart_state(self):
+        """(礦車位置, 玩家是否還坐在上面)。礦車不見回傳 (None, False)。"""
+        es = self.m.entities(uuid=re.escape(self.cart), type='.*minecart.*')
+        if not es:
+            return None, False
+        e = es[0]
+        return tuple(_get(e, 'position')), self.me in (_get(e, 'passengers') or [])
+
+    def blocks(self, pts):
+        return self.m.getblocklist([list(p) for p in pts])
+
+    def mobs(self, r):
+        out = []
+        for e in self.m.entities(max_distance=r, sort='nearest'):
+            t = _get(e, 'type') or ''
+            if IGNORE_ENT.search(t):
+                continue
+            out.append(dict(type=t, pos=tuple(_get(e, 'position')), uuid=_get(e, 'uuid')))
+        return out
+
+    def look_at(self, x, y, z): self.m.player_look_at(x, y, z)
+
+    def targeted_block(self):
+        t = self.m.player_get_targeted_block(6)
+        if t is None:
+            return None
+        if isinstance(t, (list, tuple)) and not hasattr(t, 'position'):
+            return list(t[0]), t[3]
+        return list(_get(t, 'position')), _get(t, 'type')
+
+    def targeted_entity(self):
+        e = self.m.player_get_targeted_entity(6)
+        return _get(e, 'uuid') if e else None
+
+    def click(self, use=True):
+        f = self.m.player_press_use if use else self.m.player_press_attack
+        f(True); time.sleep(0.12); f(False)
+
+    def push_forward(self, secs):
+        self.m.player_press_forward(True); time.sleep(secs); self.m.player_press_forward(False)
+
+    def main_hand_empty(self):
+        h = self.m.player_hand_items()
+        mh = _get(h, 'main_hand') if not isinstance(h, list) else (h[0] if h else None)
+        it = _get(mh, 'item')
+        return not it or 'air' in it
+
+    def day_ticks(self):
+        return _get(self.m.world_info(), 'day_ticks')
+
+    def world_name(self):
+        try: return _get(self.m.world_info(), 'name')
+        except Exception: return None
+
+
+# ------------------------------------------------------------------ 記錄器（純邏輯）
+class Recorder:
+    def __init__(self, game, line, route, cfg=CFG, out_dir=OUT_DIR, allow_hit=True, tag=None):
+        self.g, self.line, self.route, self.c = game, line, route, dict(cfg)
+        self.allow_hit = allow_hit
+        self.total = 0.0
+        self.leg_start = 0.0
+        self.leg_t0 = None
+        self.idx = 0
+        self.legs, self.events = [], []
+        self.stops = {}
+        self.flags = set()
+        self.hist = deque()
+        self.last = None
+        self.done = False
+        tag = tag or datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+        self.base = os.path.join(out_dir, f'{line["id"]}_{route[0]}_{route[-1]}_{tag}')
+        os.makedirs(out_dir, exist_ok=True)
+        self.started = datetime.datetime.now().isoformat(timespec='seconds')
+
+    # ---- 輸出
+    def ev(self, kind, p=None, **kw):
+        e = dict(t=round(self.g.now() - self.t0, 2), kind=kind, dist=round(self.total, 2))
+        if p is not None:
+            e['at'] = blk(p)
+        e.update(kw)
+        self.events.append(e)
+        self.g.log(f'[ride_record] {e}')
+
+    def save(self):
+        out = dict(tool='ride_record', version=1, line=self.line['id'], label=self.line['label'],
+                   route=self.route, started=self.started,
+                   saved=datetime.datetime.now().isoformat(timespec='seconds'),
+                   complete=self.done, world=getattr(self, 'world', None),
+                   legs=self.legs, stops=self.stops, events=self.events)
+        tmp = self.base + '.json.tmp'
+        json.dump(out, open(tmp, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        os.replace(tmp, self.base + '.json')
+        with open(self.base + '.csv', 'w', newline='', encoding='utf-8-sig') as f:
+            w = csv.writer(f)
+            w.writerow(['起站', '迄站', '路線', '距離(格)', '秒數', '標記', '迄站停車座標'])
+            for L in self.legs:
+                w.writerow([L['from'], L['to'], L['line'], L['dist'], L['secs'], ' '.join(L['flags']), ' '.join(map(str, self.stops.get(L['to'], [])))])
+
+    def say(self, msg):
+        self.g.echo(f'[站距] {msg}')
+
+    # ---- 取樣
+    def sample(self):
+        p, riding = self.g.cart_state()
+        if p is None:
+            raise RuntimeError('cart-gone')
+        t = self.g.now()
+        if self.last is None:
+            self.last = p
+        d = dist3(p, self.last)
+        if d >= 0.02:                        # 停著時座標的微小抖動不算（慢慢爬的車會累積到超過再一起算）
+            if d > self.c['jump']:
+                self.flags.add('jump'); self.ev('jump', p, d=round(d, 1))
+            self.total += d
+            self.last = p
+        self.hist.append((t, p))
+        while len(self.hist) > 2 and t - self.hist[1][0] >= self.c['stop_window']:
+            self.hist.popleft()
+        if not riding and not getattr(self, '_off', False):
+            self._off = True
+            self.say('你下車了：距離照礦車的移動繼續算，坐回同一台車就好。')
+            self.ev('off', p)
+        elif riding and getattr(self, '_off', False):
+            self._off = False; self.ev('on', p)
+        return p
+
+    def stopped(self):
+        if len(self.hist) < 2:
+            return False
+        (t0, p0), (t1, p1) = self.hist[0], self.hist[-1]
+        if t1 - t0 < self.c['stop_window'] * 0.9:
+            return False
+        return max(dist3(p, p1) for _, p in self.hist) < self.c['stop_eps']
+
+    def heading(self):
+        """最近一次有在動時的行進方向（單位向量，只看水平）。"""
+        return getattr(self, '_dir', None)
+
+    def track_heading(self, p):
+        if not hasattr(self, '_dp'):
+            self._dp = p
+        dx, dz = p[0] - self._dp[0], p[2] - self._dp[2]
+        n = math.hypot(dx, dz)
+        if n > 1.0:
+            self._dir = (dx / n, dz / n); self._dp = p
+
+    def wait(self, secs, until_move_from=None):
+        """邊取樣邊等；until_move_from 給停車點時，一發車就回傳 True。"""
+        end = self.g.now() + secs
+        while self.g.now() < end:
+            self.g.sleep(self.c['poll'])
+            p = self.sample(); self.track_heading(p)
+            if until_move_from is not None and dist3(p, until_move_from) > self.c['move_eps']:
+                return True
+        return False
+
+    # ---- 場景判斷
+    def features(self, p):
+        """停車點附近的車站設施：腳下的煞車（沒通電的動力鐵軌）、感應鐵軌、按鈕。"""
+        b = blk(p)
+        r = self.c['feature_r']
+        pts = [(b[0] + dx, b[1] + dy, b[2] + dz) for dx in range(-r, r + 1) for dy in range(-2, 3) for dz in range(-r, r + 1)]
+        types = self.g.blocks(pts)
+        f = dict(brake=False, detector=False, buttons=[])
+        for q, t in zip(pts, types):
+            t = t or ''
+            near = abs(q[0] - b[0]) <= 1 and abs(q[2] - b[2]) <= 1 and -1 <= q[1] - b[1] <= 0
+            if 'powered_rail' in t and near and 'powered=true' not in t:
+                f['brake'] = True
+            elif 'detector_rail' in t:
+                f['detector'] = True
+            elif t.split('[')[0].endswith('_button'):
+                f['buttons'].append(q)
+        f['buttons'].sort(key=lambda q: dist3(q, b))
+        return f
+
+    def press_button(self, p, f, tried):
+        for q in f['buttons']:
+            if tuple(q) in tried:
+                continue
+            tried.add(tuple(q))
+            self.g.look_at(q[0] + 0.5, q[1] + 0.5, q[2] + 0.5)
+            self.g.sleep(0.15)
+            tb = self.g.targeted_block()
+            if tb and list(tb[0]) == list(q):
+                self.g.click(use=True)
+                self.ev('button', p, button=list(q))
+                return True
+        return False
+
+    def push(self, p):
+        h = self.heading()
+        if not h:
+            return False
+        self.g.look_at(p[0] + h[0] * 8, p[1] + 1.2, p[2] + h[1] * 8)
+        self.g.push_forward(1.5)
+        self.ev('push', p)
+        return True
+
+    # ---- 狀態
+    def arrive(self, p):
+        a, b = self.route[self.idx], self.route[self.idx + 1]
+        d = round(self.total - self.leg_start, 1)
+        secs = round(self.g.now() - self.leg_t0, 1)
+        self.legs.append(dict(**{'from': a, 'to': b}, line=self.line['id'], dist=d, secs=secs, flags=sorted(self.flags)))
+        self.stops[b] = blk(p)
+        self.idx += 1
+        self.ev('arrive', p, station=b, leg=d)
+        note = f'（{"、".join(FLAG_ZH.get(x, x) for x in sorted(self.flags))}）' if self.flags else ''
+        self.say(f'{b}（{self.idx}/{len(self.route) - 1}）：{a}→{b} {d} 格{note}')
+        self.flags = set()
+        self.leg_start = self.total
+        self.save()
+        if self.idx == len(self.route) - 1:
+            self.done = True
+            self.save()
+            self.say(f'{self.line["label"]} {self.route[0]}→{b} 量完了，檔案在 ride_logs/。')
+
+    def depart(self, p):
+        """停在車站：等自動發車；不動就按按鈕；再不動就等人手動發車。"""
+        t_stop, tried, presses = self.g.now(), set(), 0
+        while True:
+            if self.wait(self.c['auto_wait'] if presses == 0 else 3.0, until_move_from=p):
+                self.ev('depart', self.last, how='button' if presses else 'auto')
+                self.leg_t0 = self.g.now()
+                return
+            if presses < self.c['button_tries']:
+                f = self.features(p)
+                if self.press_button(p, f, tried):
+                    presses += 1
+                    continue
+                presses = self.c['button_tries']
+            break
+        self.flags.add('manual_depart')
+        self.ev('pause', p, why='depart', station=self.route[self.idx])
+        self.say(f'在 {self.route[self.idx]} 發不了車，等你手動發車（按按鈕或推車），車一動就繼續。')
+        while not self.wait(self.c['remind'], until_move_from=p):
+            self.say(f'還在等 {self.route[self.idx]} 發車。要結束請輸入 \\killjob -1')
+        self.ev('depart', self.last, how='manual')
+        self.leg_t0 = self.g.now()
+
+    def stall(self, p):
+        """站間停車：多半是動物擋路。推開動物、往前推車；不行就等人處理。"""
+        for k in range(self.c['stall_tries']):
+            mobs = self.g.mobs(self.c['mob_r'])
+            if mobs:
+                self.flags.add('animal')
+                m = mobs[0]
+                self.ev('animal', p, mob=m['type'])
+                if self.allow_hit and PUSHABLE.search(m['type']) and self.g.main_hand_empty():
+                    self.g.look_at(m['pos'][0], m['pos'][1] + 0.6, m['pos'][2])
+                    self.g.sleep(0.15)
+                    if self.g.targeted_entity() == m['uuid']:
+                        self.g.click(use=False)
+                        self.ev('hit', p, mob=m['type'])
+                    if self.wait(0.8, until_move_from=p):
+                        return
+                elif k == 0:
+                    why = ('已設定不打動物' if not self.allow_hit else
+                           '不是可以推的動物' if not PUSHABLE.search(m['type']) else '你手上拿著東西，空手才會推')
+                    self.say(f'前方有 {m["type"].split(".")[-1]} 擋路（{why}），請手動趕開。')
+            else:
+                self.flags.add('stuck')
+            if self.push(p) and self.wait(1.5, until_move_from=p):
+                return
+            if self.wait(1.0, until_move_from=p):
+                return
+        self.ev('pause', p, why='stall')
+        self.say('車卡住了，請手動處理（趕開動物或推車），車一動就繼續，距離照算。')
+        while not self.wait(self.c['remind'], until_move_from=p):
+            self.say('還卡著。要結束請輸入 \\killjob -1')
+
+    def run(self):
+        self.t0 = self.g.now()
+        self.world = self.g.world_name()
+        if not self.g.find_cart():
+            self.say('你沒有坐在礦車上。請先坐上車、停在起站再執行。')
+            return False
+        p = self.sample()
+        self.stops[self.route[0]] = blk(p)
+        self.ev('start', p, station=self.route[0])
+        self.say(f'開始量 {self.line["label"]}：{self.route[0]} → {self.route[-1]}，共 {len(self.route) - 1} 個區間。')
+        self.save()
+        self.depart(p)
+        while not self.done:
+            self.g.sleep(self.c['poll'])
+            p = self.sample()
+            self.track_heading(p)
+            if not self.stopped():
+                continue
+            leg = self.total - self.leg_start
+            f = self.features(p)
+            last_stop = self.idx + 1 == len(self.route) - 1
+            if leg >= self.c['min_leg'] and (f['brake'] or f['detector'] or f['buttons'] or last_stop):
+                self.arrive(p)
+                if not self.done:
+                    self.depart(p)
+            elif leg < self.c['min_leg'] and (f['brake'] or f['buttons']):
+                self.depart(p)           # 剛發車又停在同一站（例如車倒退），當作還在站上
+            else:
+                self.ev('stop', p, features={k: bool(v) for k, v in f.items()})
+                self.stall(p)
+            self.hist.clear()
+        return True
+
+
+FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移')
+
+
+def main(argv):
+    game = MinescriptGame()
+    say = lambda s: game.echo(f'[站距] {s}')
+    try:
+        lines = load_lines()
+    except FileNotFoundError:
+        say('找不到 mc_lines.json，請把它和 ride_record.py 放在同一個資料夾。'); return
+    opts = {a for a in argv if a.startswith('--')}
+    args = [a for a in argv if not a.startswith('--')]
+    if not args:
+        say('用法：\\ride_record 路線 起站 終站 [經某站]。例：\\ride_record 黃 穆勒 海角鎮'); return
+    l = find_line(lines, args[0])
+    if not l:
+        say(f'找不到路線「{args[0]}」。可以寫代號（黃）、線名（黃線）或編號（L04）。'); return
+    if l['system'] != 'metro':
+        say(f'{l["label"]}是高鐵或運河，這支腳本不量。'); return
+    if len(args) < 3:
+        say(f'{l["label"]}：' + ' '.join(f'{i + 1}.{s}' for i, s in enumerate(all_stations(l)))); return
+    try:
+        a, b = station_arg(l, args[1]), station_arg(l, args[2])
+        via = station_arg(l, args[3]) if len(args) > 3 else None
+        route = route_for(l, a, b, via)
+    except ValueError as e:
+        say(str(e)); return
+    if l['id'] in EXPRESS and '--night-ok' not in opts:
+        dt = (game.day_ticks() or 0) % 24000
+        if 12500 <= dt <= 23500:
+            say(f'現在是晚上，{l["label"]}會跑快車。請等白天再量（或睡一覺），確定要量請加 --night-ok。'); return
+    rec = Recorder(game, l, route, allow_hit='--no-hit' not in opts)
+    try:
+        rec.run()
+    except RuntimeError as e:
+        rec.ev('abort', rec.last, why=str(e)); rec.save()
+        say('找不到礦車了（車被拆掉或離太遠），已存下量好的區間。')
+    except KeyboardInterrupt:
+        rec.ev('abort', rec.last, why='stopped'); rec.save()
+    finally:
+        try:
+            game.m.player_press_forward(False); game.m.player_press_use(False); game.m.player_press_attack(False)
+        except Exception:
+            pass
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
