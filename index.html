@@ -951,7 +951,7 @@ function hBuildChains() {
       const c = mk(ch, {line: sg.line, ids, straight, seg: sg, stg: si, x: {out: true, keep, ...x}});
       turnOff(sg.line, c, si); out.push(c);
     });
-    for (const sg of stg.segs) {
+    stg.segs.forEach((sg, gi) => {
       const ty = sg.type || 'add', own = [sg.line, sg.geo].filter(Boolean), straight = !!sg.approx;
       if (ty === 'remove') retire(sg.chains, sg, own, straight, {sub: 'remove', trace: true});
       else if (ty === 'reroute') { retire(sg.chains, sg, own, straight, {sub: 'reroute', trace: true}); grow(sg.chains2, sg, [sg.line], false, {sub: 'reroute', ph: true}); }
@@ -959,11 +959,17 @@ function hBuildChains() {
         const {ch, keep} = orient(ch0, sg.line);
         const co = mk(ch, {line: sg.line, ids: [sg.line2, sg.line], seg: sg, stg: si, x: {out: true, keep, sub: 'reclass', from: sg.line, to: sg.line2}});
         turnOff(sg.line, co, si); out.push(co);
-        const ci = mk(ch, {line: sg.line2, ids: [sg.line2], seg: sg, stg: si, x: {ph: true, sub: 'reclass', kind: 'rc', nNew: 0, from: sg.line, to: sg.line2}});
+        /* 新線從它自己路網那側延伸過來：看新線在兩端已有的區間數，加上本期稍後才開的新線路段
+           （例如第 8 期粉紫線督鈞雁–大津排在改歸類之後，延伸就從督鈞雁側往哲寧長）。一樣多才照退場方向。 */
+        const deg2 = s => (ldeg.get(`${sg.line2}|${s}`) || 0) + stg.segs.slice(gi + 1)
+          .filter(x => (x.type || 'add') === 'add' && x.line === sg.line2)
+          .reduce((n, x) => n + x.chains.flat().filter(v => v === s).length, 0);
+        const chi = deg2(ch.at(-1)) > deg2(ch[0]) ? [...ch].reverse() : ch;
+        const ci = mk(chi, {line: sg.line2, ids: [sg.line2], seg: sg, stg: si, x: {ph: true, sub: 'reclass', kind: 'rc', nNew: 0, from: sg.line, to: sg.line2}});
         turnOn(ci); out.push(ci);
       });
       else grow(sg.chains, sg, own, straight, {});
-    }
+    });
     return out;
   });
 }
