@@ -39,6 +39,7 @@
 (新都敏大都會區擴張期 都市化擴張，市區路網基本成形 | The Sinduminki metropolitan area grows; urbanization spreads and the city network takes shape.)
 橘線 星海高原 漢陽
 藍線 北開伯爾 哲寧
+藍線 哲寧 督鈞雁
 環狀線 天山 花之塔
 棕線 函谷關 漢本
 開南線 常樂 北開伯爾
@@ -77,7 +78,8 @@
 深藍線 塔帕 重生點
 中灰線 嘉揚 阿卡林格勒
 中灰線 阿卡林格勒 花之塔
-粉紫線 哲寧 大津
+改線 藍線→粉紫線 督鈞雁 哲寧
+粉紫線 督鈞雁 大津
 粉紫線 楚方 子櫻
 橘紅線 海拉德島 百夜
 
