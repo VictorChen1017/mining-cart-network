@@ -163,6 +163,35 @@ def _vec(v):
     return tuple(float(x) for x in v)
 
 
+def _clean(v):
+    """把遊戲傳回的字串修成可以存成 UTF-8 的樣子。
+    Windows 上中文（例如世界名）有時會變成拆開的代理字元，直接寫檔會 UnicodeEncodeError。"""
+    s = v if isinstance(v, str) else str(v)
+    try:
+        s.encode('utf-8'); return s
+    except UnicodeEncodeError:
+        pass
+    try:   # 成對的代理字元：接回原本的字
+        return s.encode('utf-16', 'surrogatepass').decode('utf-16')
+    except UnicodeError:
+        pass
+    try:   # surrogateescape 留下的位元組：當 UTF-8 解回來
+        return s.encode('utf-8', 'surrogateescape').decode('utf-8')
+    except UnicodeError:
+        pass
+    return s.encode('utf-8', 'replace').decode('utf-8')
+
+
+def _deep_clean(o):
+    if isinstance(o, dict):
+        return {_clean(k): _deep_clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple, set)):
+        return [_deep_clean(v) for v in o]
+    if o is None or isinstance(o, (bool, int, float)):
+        return o
+    return _clean(o)
+
+
 def _get(o, k):
     if o is None:
         return None
@@ -180,9 +209,9 @@ class MinescriptGame:
 
     def now(self): return time.monotonic()
     def sleep(self, s): time.sleep(s)
-    def echo(self, msg): self.m.echo(msg)
+    def echo(self, msg): self.m.echo(_clean(msg))
     def log(self, msg):
-        try: self.m.log(msg)
+        try: self.m.log(_clean(msg))
         except Exception: pass
 
     def find_cart(self):
@@ -245,7 +274,7 @@ class MinescriptGame:
     def world_name(self):
         try:
             v = _get(self.m.world_info(), 'name')
-            return str(v) if v is not None else None
+            return _clean(v) if v is not None else None
         except Exception:
             return None
 
@@ -288,11 +317,12 @@ class Recorder:
                    saved=datetime.datetime.now().isoformat(timespec='seconds'),
                    complete=self.done, world=getattr(self, 'world', None),
                    legs=self.legs, stops=self.stops, events=self.events)
+        out = _deep_clean(out)   # 遊戲回傳的特殊型別、壞掉的中文一律先修好，不讓存檔中斷
         tmp = self.base + '.json.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(out, f, ensure_ascii=False, indent=1, default=str)   # 遊戲回傳的特殊型別一律轉字串，不讓存檔中斷
+        with open(tmp, 'w', encoding='utf-8', errors='replace') as f:
+            json.dump(out, f, ensure_ascii=False, indent=1, default=str)
         os.replace(tmp, self.base + '.json')
-        with open(self.base + '.csv', 'w', newline='', encoding='utf-8-sig') as f:
+        with open(self.base + '.csv', 'w', newline='', encoding='utf-8-sig', errors='replace') as f:
             w = csv.writer(f)
             w.writerow(['起站', '迄站', '路線', '距離(格)', '秒數', '標記', '迄站停車座標'])
             for L in self.legs:
@@ -532,6 +562,7 @@ FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='�
 
 
 def main(argv):
+    argv = [_clean(a) for a in argv]
     game = MinescriptGame()
     say = lambda s: game.echo(f'[站距] {s}')
     try:

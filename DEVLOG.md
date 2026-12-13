@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-13 — 站距腳本：存檔失敗的真正原因是中文變成代理字元（claude.ai 端，branch `feature/ride-distance`）
+- **問題**：上一版加了 `default=str` 之後還是一樣失敗。使用者貼的 latest.log 顯示真正的錯誤是 `UnicodeEncodeError: 'utf-8' codec can't encode characters ... surrogates not allowed`：世界名稱（中文）從 Minescript 傳到 Windows 上的 Python 時，有些字變成拆開的代理字元（surrogate），寫成 UTF-8 檔案就失敗。所以上一筆「回傳的不是一般字串」的判斷是錯的。
+- **好消息**：同一份 log 裡起站事件有正常記下（礦車在 `[-2919, 124, 517]`、紅線 22 段），表示在 26.3 上找礦車、讀乘客、讀 `mc_lines.json` 都沒問題。
+- **處理**：新增 `_clean()`：成對的代理字元接回原字，`surrogateescape` 留下的位元組當 UTF-8 解回來，都不行才換成「?」。存檔前整份資料先清過一次，寫檔也加 `errors='replace'` 當最後一道保險；聊天訊息、log、指令參數也先清過。用含單獨代理字元、成對代理字元、surrogateescape 位元組的世界名稱測過，存檔都成功。
+- **學到的事**：Windows 上從遊戲拿到的中文不能假設是乾淨的 Unicode，寫檔前要先修過；看錯誤要看完整 traceback，不要只看留下的半個檔案猜原因。
+
 ## 2026-12-13 — 站距腳本：第一次實測存檔失敗（claude.ai 端，branch `feature/ride-distance`）
 - **問題**：使用者第一次在遊戲裡跑紅線，一開始就出現 Minescript「error code 1」。留下的 `.json.tmp` 停在 `"world":`，表示 `world_info().name` 在 26.3 NeoForge 回傳的不是一般字串，`json.dump` 寫到一半就失敗。
 - **處理**：世界名稱轉成字串；`json.dump` 加 `default=str`，其他特殊型別也不會讓存檔中斷；礦車座標、uuid、方塊字串、準心方塊都先轉成 Python 基本型別。其他沒預料到的錯誤會在聊天框顯示錯誤類型和訊息，並先存下量好的區間。用假的 minescript 模組（世界名稱是物件）測過整個流程。
