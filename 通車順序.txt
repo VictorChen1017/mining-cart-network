@@ -5,22 +5,28 @@
 
 == 1
 (遊戲地圖草創時期 沒有模組輔助 手工用平板規劃的路網 約2022年 | The world's early days: no mods yet, and the network was planned by hand on a tablet. c. 2022)
-銀線 八町標 向陽
-橘線 加砂 圖瓦
-黃線 新都敏 新荒野
-綠線 常樂 漢本
 紅線 尼拉塔 紀念碑谷
+紅線 紀念碑谷 半島
+紅線 半島 加砂
+黃線 土庫台 新都敏
+黃線 新都敏 新荒野
+銀線 半島 向陽
+綠線 新都敏 漢本
+橘線 半島 圖瓦
 
 == 2
 (剛會使用小木斧 建造速度加快 但仍未有journey map協助空間規劃 約2023年初 | Learning the WorldEdit wooden axe sped up building, but there was no JourneyMap yet to help with spatial planning. Early 2023)
 紅線 西薩古道 尼拉塔
-紅線 紀念碑谷 阿卡林格勒
-銀線 和聞 八町標
-綠線 漢本 常樂 經 塔林   # 全線通車：走第一期沒開的另一邊
+改線 紅線→橘線 半島 加砂
+銀線 和聞 紀念碑谷
+改線 紅線→銀線 紀念碑谷 半島
+改線 黃線→綠線 土庫台 新都敏
 黃線 新荒野 伊文傑琳
 
 == 3
 (小木斧 journey map 基本集齊 開始朝向建置基礎路網 約2024年 | With both WorldEdit and JourneyMap in hand, work turned to building the core network. c. 2024)
+紅線 紀念碑谷 阿卡林格勒
+綠線 漢本 土庫台 經 塔林
 橘線 怡屋 加砂
 黃線 伊文傑琳 海角鎮
 黃線 新都敏 穆勒
@@ -37,14 +43,13 @@
 棕線 函谷關 漢本
 開南線 常樂 北開伯爾
 藍線 蘇偉達 喀士穆
-深藍線 塔林 蘇偉達
 
 == 5
 (遷都新津江 路網進入大延伸時期 約2025年中 | The capital moves to Shintsukou and the network enters its great expansion. Mid-2025)
 孟洲線 函谷關 孟洲
-淺粉紅線 西薩古道 常樂
+淺粉紅線 函谷關 螢橋
+淺粉紅線 螢橋 常樂
 淺粉紅線 台博運河 普林遮瓦
-深藍線 重生點 塔林
 水門線 土庫台南 戔秋
 紅線 獨居山 西薩古道
 棕線 對馬 函谷關
@@ -62,7 +67,7 @@
 深灰線 凌空 東寧
 環狀線 青青 天山
 環狀線 伊努力薩特 穆勒
-孟洲線 函谷關 螢橋
+深藍線 重生點 蘇偉達
 銀線 向陽 魯文
 
 == 8
@@ -71,13 +76,13 @@
 淺粉紅線 常樂 開伯爾
 深藍線 塔帕 重生點
 中灰線 嘉揚 阿卡林格勒
+中灰線 阿卡林格勒 花之塔
 粉紫線 哲寧 大津
 粉紫線 楚方 子櫻
 橘紅線 海拉德島 百夜
 
 == 9
 (大運河時代 2026.5-9 | The Grand Canal era. May–Sep 2026)
-紅線 阿卡林格勒 花之塔
 環狀線 花之塔 東寧
 和白線 卓人 八千代
 北漢運河 北橋 漢陽
@@ -85,15 +90,20 @@
 淺粉紅線 普林遮瓦 北開伯爾
 
 == 10
-(高鐵時代 2026.9-12 薩伊 阿卡林格勒大開發 | The high-speed rail era; major development around Sahyii and Akalin gorod. Sep–Dec 2026)
+(高鐵時代 2026.9-12 | The high-speed rail era. Sep–Dec 2026)
 高鐵B 喀士穆 怡屋
-杏線 烏拉格勒 奈洛
-橄欖綠線 北橋 滄野
 高鐵C 喀士穆 提豐
 高鐵C 喀士穆 黑河
-環狀線 穆勒 東寧
-中灰線 阿卡林格勒 南嘉巴瓦
-淺粉紅線 西薩古道 台博運河
 北漢運河 新蘇拉格勒 北橋
+
+== 11
+(薩伊 阿卡林格勒大開發 | Major development around Sahyii and Akalin gorod.)
+杏線 烏拉格勒 奈洛
+橄欖綠線 北橋 滄野
+環狀線 穆勒 東寧
+改線 中灰線→紅線 阿卡林格勒 花之塔
+中灰線 阿卡林格勒 南嘉巴瓦
+淺粉紅線 螢橋 台博運河
+改線 淺粉紅線→孟洲線 函谷關 螢橋
 開南線 北開伯爾 千鳥
 芥末黃線 四月 沙加曼杜
