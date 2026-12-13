@@ -6,7 +6,7 @@
 每到一站就記下站距和停車座標，結果存在這個資料夾的 ride_logs/。
 
 用法（站名也可以用站序數字，1 是第一站）：
-    \\ride_record <路線> <起站> <終站> [經某站] [--night-ok] [--no-hit]
+    \\ride_record <路線> <起站> <終站> [經某站] [--night-ok] [--no-hit] [--kill-mobs]
     \\ride_record <路線>                     只列出這條線的站
 路線可以寫單字代號（黃）、線名（黃線）或內部編號（L04）。
 環線要指定方向：第四個參數寫起站的下一站，或要經過的站。
@@ -41,6 +41,8 @@ CFG = dict(
     cart_side=2.0,      # 空礦車離行進路線的橫向距離在這以內才算擋路（格）
     cart_scan=0.3,      # 行車中多久找一次前方的空礦車（秒）
 )
+# --kill-mobs 也不會動的生物：村民、商人、傀儡、悅靈，和一般當寵物養的
+PROTECTED = re.compile(r'(villager|wandering_trader|golem|allay|wolf|cat|parrot|fox|axolotl|horse|donkey|mule|llama|camel|sniffer|player)', re.I)
 PLAIN_CART = re.compile(r'(^|[.:])minecart$', re.I)   # 只清一般礦車，不動運輸礦車、漏斗礦車等
 EXPRESS = {'L03', 'L04'}   # 開南線、黃線：晚上跑快車，要白天量
 PUSHABLE = re.compile(r'(cow|sheep|pig|chicken|goat|rabbit|mooshroom|horse|donkey|mule|llama|camel|turtle|frog|armadillo)', re.I)
@@ -238,12 +240,19 @@ class MinescriptGame:
         return _vec(_get(e, 'position')), self.me in [str(x) for x in (_get(e, 'passengers') or [])]
 
     def mobs(self, r):
+        """附近的生物。kept＝有取名或有主人（讀不到 NBT 時是 None，當作不確定）。"""
+        try:
+            es, has_nbt = self.m.entities(max_distance=r, sort='nearest', nbt=True), True
+        except Exception:
+            es, has_nbt = self.m.entities(max_distance=r, sort='nearest'), False
         out = []
-        for e in self.m.entities(max_distance=r, sort='nearest'):
+        for e in es:
             t = str(_get(e, 'type') or '')
             if IGNORE_ENT.search(t):
                 continue
-            out.append(dict(type=t, pos=_vec(_get(e, 'position')), uuid=str(_get(e, 'uuid'))))
+            nbt = _get(e, 'nbt') if has_nbt else None
+            kept = None if nbt is None else ('CustomName' in str(nbt) or 'Owner' in str(nbt))
+            out.append(dict(type=t, pos=_vec(_get(e, 'position')), uuid=str(_get(e, 'uuid')), kept=kept))
         return out
 
     def empty_carts(self, r):
@@ -309,9 +318,10 @@ class MinescriptGame:
 
 # ------------------------------------------------------------------ 記錄器（純邏輯）
 class Recorder:
-    def __init__(self, game, line, route, cfg=CFG, out_dir=OUT_DIR, allow_hit=True, tag=None):
+    def __init__(self, game, line, route, cfg=CFG, out_dir=OUT_DIR, allow_hit=True, tag=None, kill_mobs=False):
         self.g, self.line, self.route, self.c = game, line, route, dict(cfg)
         self.allow_hit = allow_hit
+        self.kill_mobs = kill_mobs
         self.total = 0.0
         self.leg_start = 0.0
         self.leg_t0 = None
@@ -604,6 +614,32 @@ class Recorder:
             self.say(f'還在等 {self.route[self.idx]} 發車（往 {self.route[self.idx + 1]}）。要結束請輸入 \\killjob -1')
         self.departed(p, 'manual')
 
+    def ahead_of(self, p, q, max_ahead, max_side):
+        h = self.heading()
+        if not h:
+            return False
+        v = [q[k] - p[k] for k in range(3)]
+        ahead = v[0] * h[0] + v[2] * h[1]
+        side = abs(v[0] * h[1] - v[2] * h[0])
+        return -0.5 < ahead <= max_ahead and side <= max_side and abs(v[1]) <= 3
+
+    def kill_blocking(self, p, mobs):
+        """--kill-mobs：用 /kill 移除擋在車前面的那一隻（只針對那隻的 uuid）。
+        村民、商人、傀儡、常見寵物、有取名或有主人的都不動；讀不到這些資料時也不動。"""
+        done = False
+        for m in mobs:
+            if not self.ahead_of(p, m['pos'], 3.0, 1.5):
+                continue
+            name = m['type'].split('.')[-1]
+            if PROTECTED.search(m['type']) or m.get('kept') is not False:
+                continue
+            self.g.kill(m['uuid'])
+            self.flags.add('killed_mob')
+            self.ev('kill_mob', p, mob=m['type'])
+            self.say(f'前方的 {name} 擋路，已用 /kill 移除。')
+            done = True
+        return done
+
     def stall(self, p):
         """站間停車：多半是動物擋路。推開動物、往前推車；不行就等人處理。"""
         for k in range(self.c['stall_tries']):
@@ -614,6 +650,10 @@ class Recorder:
                 self.flags.add('animal')
                 m = mobs[0]
                 self.ev('animal', p, mob=m['type'])
+                if self.kill_mobs and self.kill_blocking(p, mobs):
+                    if self.wait(0.5, until_move_from=p) or self.push(p):
+                        return
+                    continue
                 if self.allow_hit and PUSHABLE.search(m['type']) and self.g.main_hand_empty():
                     self.g.look_at(m['pos'][0], m['pos'][1] + 0.6, m['pos'][2])
                     self.g.sleep(0.15)
@@ -675,7 +715,7 @@ class Recorder:
         return True
 
 
-FLAG_ZH = dict(cleared_cart='清掉前方空礦車', animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
+FLAG_ZH = dict(killed_mob='用指令移除擋路生物', cleared_cart='清掉前方空礦車', animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
 
 
 def main(argv):
@@ -707,7 +747,7 @@ def main(argv):
         dt = (game.day_ticks() or 0) % 24000
         if 12500 <= dt <= 23500:
             say(f'現在是晚上，{l["label"]}會跑快車。請等白天再量（或睡一覺），確定要量請加 --night-ok。'); return
-    rec = Recorder(game, l, route, allow_hit='--no-hit' not in opts)
+    rec = Recorder(game, l, route, allow_hit='--no-hit' not in opts, kill_mobs='--kill-mobs' in opts)
     try:
         rec.run()
     except RuntimeError as e:

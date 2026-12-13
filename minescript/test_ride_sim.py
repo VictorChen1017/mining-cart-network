@@ -124,7 +124,7 @@ class Sim:
         return [m.get(tuple(p), 'minecraft:air') for p in pts]
     def mobs_near(self, r):
         p = self.pos(self.s)
-        return [dict(type='entity.minecraft.' + m['type'], pos=self.pos(m['s']), uuid=m['type'])
+        return [dict(type='entity.minecraft.' + m['type'], pos=self.pos(m['s']), uuid=m['type'], kept=m.get('kept', False))
                 for m in self.mobs if not m.get('gone') and rr.dist3(p, self.pos(m['s'])) <= r]
     def cart_pos(self, c):
         q = self.pos(c['s'])
@@ -135,6 +135,8 @@ class Sim:
                 if not c.get('gone') and rr.dist3(p, self.cart_pos(c)) <= r]
     def kill(self, uuid):
         if self.commands:
+            for m in self.mobs:
+                if m['type'] == uuid: m['gone'] = True; self.killed.append(uuid)
             for c in self.carts:
                 if c['uuid'] == uuid: c['gone'] = True; self.killed.append(uuid)
     def look_at(self, x, y, z): self.look = (x, y, z)
@@ -187,7 +189,7 @@ def make_track():
     return [tuple(float(c) for c in p) for p in pts]
 
 
-def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, allow_hit=True, carts=(), commands=True):
+def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, allow_hit=True, carts=(), commands=True, kill_mobs=False):
     pts = make_track()
     sim0 = Sim(pts, [dict(s=0, kind='auto')])
     L = sim0.L
@@ -215,7 +217,7 @@ def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, 
     line = dict(id='L99', label='測試線')
     out = tempfile.mkdtemp()
     print(f'\n== {name} ==')
-    rec = rr.Recorder(game, line, route, out_dir=out, allow_hit=allow_hit, tag='t')
+    rec = rr.Recorder(game, line, route, out_dir=out, allow_hit=allow_hit, tag='t', kill_mobs=kill_mobs)
     ok = rec.run()
     errs = []
     for (a, b), leg in zip(zip(real, real[1:]), rec.legs):
@@ -270,6 +272,13 @@ def main():
     # 2d 世界沒開指令：轉頭打到壞
     rec, e = run_case('前方空礦車（沒開指令，用打的）', ['auto'] * 6, carts=[dict(uuid='c1', s=160)], commands=False); bad += e
     assert any(ev['kind'] == 'clear_cart' and ev['how'] == 'hit' and ev['ok'] for ev in rec.events)
+    # 2e --kill-mobs：前方的牛用指令移除；有取名的牛、村民不動
+    rec, e = run_case('--kill-mobs 移除牛', ['auto'] * 6, mobs=[dict(type='cow', s=160)], kill_mobs=True); bad += e
+    assert run_case.sim.killed == ['cow'] and 'killed_mob' in rec.legs[1]['flags'], rec.legs[1]
+    rec, e = run_case('--kill-mobs 有取名的牛不殺', ['auto'] * 6, mobs=[dict(type='cow', s=160, kept=True)], kill_mobs=True); bad += e
+    assert run_case.sim.killed == [] and any(ev['kind'] == 'hit' for ev in rec.events)
+    rec, e = run_case('--kill-mobs 村民不殺', ['auto'] * 6, mobs=[dict(type='villager', s=160)], kill_mobs=True, user=[(60, 'shoo')]); bad += e
+    assert run_case.sim.killed == []
     # 3 牛擋路：打一下＋往前推，區間標記 animal
     rec, e = run_case('牛擋路', ['auto'] * 6, mobs=[dict(type='cow', s=160)]); bad += e
     assert rec.legs[1]['flags'] == ['animal'], rec.legs[1]['flags']
