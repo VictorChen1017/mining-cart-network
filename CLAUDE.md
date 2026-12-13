@@ -235,7 +235,7 @@ python test_page.py index.html test_shots
 
 ## 待使用者決定（決定後就把該項刪掉，並記進 DEVLOG）
 
-- [ ] **路網發展動畫**：2026-12-13 已合併進 `main`（含改線機制，11 期）。`feature/history-animation` 已刪除，歷史保留在 tag `archive/history-animation`。等 Muse 同步到 Space 做手機驗收、使用者驗收。
+- [ ] **路網發展動畫**：2026-12-13 已合併進 `main`（含改線機制，11 期）。`feature/history-animation` 的內容已全部在 `main`，分支待使用者在 GitHub 網頁刪除（claude.ai 端的 git proxy 不允許刪分支或推 tag，會回 403）。等 Muse 同步到 Space 做手機驗收、使用者驗收。
   - 已定案：網站第四個分頁；可以分段通車；期名自動顯示「第 N 期路網」；台北捷運式站點；圖例和說明放在空白角落
   - 匯出影片：已做（見上方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
 - [ ] **完整改線紀錄**：使用者稍後提供。到時把第 8、9、10 期等依實際改線改寫（例如阿卡林格勒–花之塔目前第 9 期寫紅線，實際是第 8 期中灰線、第 10 期改歸紅線）。branch `feature/history-reroute` 的機制尚未實測（見 DEVLOG）。
