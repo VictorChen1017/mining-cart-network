@@ -46,8 +46,8 @@ nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
 </div></header>
 
 <style>
-main section{display:none;padding:24px 0 56px}
-main section.on{display:block}
+main>section{display:none;padding:24px 0 56px}
+main>section.on{display:block}
 h2{font-size:24px;margin:0 0 4px;line-height:1.2}
 .sub{color:var(--mute);font-size:14px;margin:0 0 18px}
 .q{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:end;background:var(--soft);padding:18px;border-radius:10px}
@@ -218,6 +218,7 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
 .edrow.eda{box-shadow:0 3px 0 var(--red)}
 .edst.edend{outline:2px dashed var(--red)}
 .edfoot{margin-top:8px}
+.edcfm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:10px;border:1px solid var(--red);border-radius:10px;background:var(--bg)}.edcfm[hidden]{display:none}.edcfm span{flex:1 1 100%}.edcfm button{min-height:44px;min-width:44px;padding:0 16px}
 @media(max-width:640px){#hEdit input,#hEdit select,#hEdit textarea{font-size:16px}.edrow select,.edrow input{flex:1 1 40%}.edst{padding:8px}}
 @media(max-width:640px){#hTitle{font-size:18px;top:8px;padding:2px 10px}#history .hwrap{grid-template-columns:minmax(0,1fr);gap:12px}#hbox{height:auto;aspect-ratio:1/1.05}}
 </style>
@@ -235,6 +236,7 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
       <button type="button" id="edAddStage"></button>
       <button type="button" id="edReset"></button>
     </div>
+    <div class="edcfm" id="edCfm" role="alertdialog" aria-live="assertive" hidden><span id="edCfmMsg"></span><button type="button" id="edCfmOk"></button><button type="button" id="edCfmNo"></button></div>
     <p id="edMsg" aria-live="polite"></p>
     <div id="edList"></div>
     <datalist id="edSt"></datalist>
@@ -929,15 +931,16 @@ function hBuildChains() {
   hx.chains = HS.map((stg, si) => {
     const out = [];
     const grow = (chs, sg, ids, straight, x) => chs.forEach(ch0 => {
-      /* 生長方向：① 一端已通車 → 從那端往外延伸；② 兩端都已通車（接通）→ 照順序表寫的方向；
-         ③ 兩端都沒通車 → 從靠近畫面中心的那端往外；④ 一樣近 → 由左而右。「已通車」= 目前有任何路線的通車區間經過（停駛的不算） */
+      /* 生長方向優先序：從裡到外 → 已連接延伸未連接 → 順序表方向。
+         ① 一端已通車 → 從已連接那端往外延伸；② 兩端都已通車（接通）→ 從靠近畫面中心的那端往外；
+         ③ 兩端都沒通車 → 同樣從靠近中心的那端往外；④ 一樣近 → 照順序表寫的方向。
+         「已通車」= 目前有任何路線的通車區間經過（停駛的不算） */
       const a = ch0[0], b = ch0.at(-1), ao = opened(a), bo = opened(b);
       let rev = false, kind;
       if (ao !== bo) { rev = bo; kind = 'ext'; }
-      else if (ao && bo) kind = 'join';
       else {
-        kind = 'new'; const da = dC(a), db = dC(b);
-        rev = Math.abs(da - db) > 1 ? db < da : (hCtr(b)?.[0] ?? 0) < (hCtr(a)?.[0] ?? 0);
+        kind = ao ? 'join' : 'new'; const da = dC(a), db = dC(b);
+        rev = Math.abs(da - db) > 1 && db < da;
       }
       const ch = rev ? [...ch0].reverse() : ch0, nNew = new Set(ch.filter(s => !opened(s))).size;
       const c = mk(ch, {line: sg.line, ids, straight, seg: sg, stg: si, x: {kind, nNew, ...x}});
@@ -1211,7 +1214,7 @@ const TE = {
     exp: '匯出 通車順序.txt', copy: '複製文字', up: '上傳檔案', addSt: '新增一期', reset: '還原為網站目前資料', addEv: '新增事件', delSt: '刪除此期', del: '刪除', mvUp: '上移', mvDn: '下移', drag: '拖曳排序（跨期也可以）',
     stage: n => `第 ${n} 期`, time: '時間（選填）', descZ: '背景說明（中文）', descE: '背景說明（English）', from: '起站', to: '訖站', via: '經（選填）', from2: '新起站', to2: '新訖站', line: '路線', line2: '改歸為',
     types: {add: '增線', remove: '刪線', reclass: '改線：改歸類', reroute: '改線：走向改變'},
-    cfmEv: '刪除這筆事件？', cfmSt: n => `這一期有 ${n} 筆事件，要連事件一起刪除嗎？`, cfmReset: '草稿會被網站目前的資料覆蓋，確定嗎？', cfmSkip: n => `有 ${n} 筆事件欄位沒填完，匯出時會略過。繼續嗎？`,
+    cfmOk: '確定', cfmNo: '取消', cfmEv: '刪除這筆事件？', cfmSt: n => `這一期有 ${n} 筆事件，要連事件一起刪除嗎？`, cfmReset: '草稿會被網站目前的資料覆蓋，確定嗎？', cfmSkip: n => `有 ${n} 筆事件欄位沒填完，匯出時會略過。繼續嗎？`,
     draft: '已載入你上次存的草稿。', fresh: '已載入網站目前的通車順序。', loaded: (a, b, f) => `已從「${f}」載入 ${a} 期、${b} 筆事件。這只是表單草稿，還沒套用到動畫。`, exported: n => `已匯出（${n} 筆事件）。`, copied: '已複製到剪貼簿。', copyFail: '無法複製，請改用匯出。',
     pErrHead: n => `第 ${n} 行：第一個事件之前要先有「== 期」`, pErr: (n, s) => `第 ${n} 行看不懂：${s}`,
     wLine: '請選擇路線', wStation: s => `沒有「${s}」這一站`, wNew: (l, a, b) => `${l} 現有路網上沒有 ${a}–${b}`, wAdd: '增線的區間不在現有路網上（可能要先補改線或刪線事件）',
@@ -1220,7 +1223,7 @@ const TE = {
     exp: 'Export 通車順序.txt', copy: 'Copy text', up: 'Upload file', addSt: 'Add phase', reset: 'Reset to site data', addEv: 'Add event', delSt: 'Delete phase', del: 'Delete', mvUp: 'Move up', mvDn: 'Move down', drag: 'Drag to reorder (across phases too)',
     stage: n => `Phase ${n}`, time: 'Time (optional)', descZ: 'Background (Chinese)', descE: 'Background (English)', from: 'From', to: 'To', via: 'Via (optional)', from2: 'New from', to2: 'New to', line: 'Line', line2: 'Reassign to',
     types: {add: 'Open', remove: 'Close', reclass: 'Reassign line', reroute: 'Reroute'},
-    cfmEv: 'Delete this event?', cfmSt: n => `This phase has ${n} events. Delete them too?`, cfmReset: 'The draft will be replaced by the site data. Continue?', cfmSkip: n => `${n} events are incomplete and will be skipped on export. Continue?`,
+    cfmOk: 'OK', cfmNo: 'Cancel', cfmEv: 'Delete this event?', cfmSt: n => `This phase has ${n} events. Delete them too?`, cfmReset: 'The draft will be replaced by the site data. Continue?', cfmSkip: n => `${n} events are incomplete and will be skipped on export. Continue?`,
     draft: 'Loaded your last saved draft.', fresh: 'Loaded the site’s current opening order.', loaded: (a, b, f) => `Loaded ${a} phases, ${b} events from “${f}”. This is only a form draft; the animation is unchanged.`, exported: n => `Exported (${n} events).`, copied: 'Copied.', copyFail: 'Could not copy; use Export instead.',
     pErrHead: n => `Line ${n}: a “== phase” line must come first`, pErr: (n, s) => `Line ${n}: can’t read: ${s}`,
     wLine: 'Choose a line', wStation: s => `No station “${s}”`, wNew: (l, a, b) => `${l} has no ${a}–${b} in the current network`, wAdd: 'This section is not in the current network (maybe a reroute or close event is missing)',
@@ -1429,13 +1432,24 @@ edList.addEventListener('input', e => {
   } else return;
   edSave(); edWarn();
 });
+/* 頁內確認列：沙箱 iframe 會擋 confirm()，改用共用元素；一次只留一個待確認的動作 */
+let edCfmFn = null;
+function edConfirm(msg, fn) {
+  edCfmFn = fn;
+  document.getElementById('edCfmMsg').textContent = msg;
+  document.getElementById('edCfmOk').textContent = te('cfmOk'); document.getElementById('edCfmNo').textContent = te('cfmNo');
+  const c = document.getElementById('edCfm'); c.hidden = false; c.scrollIntoView({block: 'nearest'}); document.getElementById('edCfmNo').focus();
+}
+function edCfmClose(run) { const f = edCfmFn; edCfmFn = null; document.getElementById('edCfm').hidden = true; if (run && f) f(); }
+document.getElementById('edCfmOk').addEventListener('click', () => edCfmClose(true));
+document.getElementById('edCfmNo').addEventListener('click', () => edCfmClose(false));
 edList.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const st = b.closest('.edst'), si = +st.dataset.si, row = b.closest('.edrow'), ei = row ? +row.dataset.ei : -1, a = b.dataset.a;
   if (a === 'up' || a === 'down') edMove(si, ei, a === 'up' ? -1 : 1);
-  else if (a === 'del') { if (confirm(te('cfmEv'))) { ED.st[si].ev.splice(ei, 1); edRender(); edSave(); } }
+  else if (a === 'del') { edConfirm(te('cfmEv'), () => { ED.st[si].ev.splice(ei, 1); edRender(); edSave(); }); }
   else if (a === 'addev') { ED.st[si].ev.push(edBlank()); edRender(); edSave(); const rs = document.querySelectorAll(`#edList .edst[data-si="${si}"] .edrow`); rs[rs.length - 1]?.scrollIntoView({block: 'nearest'}); }
-  else if (a === 'delst') { const n = ED.st[si].ev.length; if (!n || confirm(te('cfmSt', n))) { ED.st.splice(si, 1); edRender(); edSave(); } }
+  else if (a === 'delst') { const n = ED.st[si].ev.length; const go = () => { ED.st.splice(si, 1); edRender(); edSave(); }; if (!n) go(); else edConfirm(te('cfmSt', n), go); }
 });
 /* 拖曳（滑鼠與觸控）：按住把手拖到別列的上半／下半，或拖到某期的空白處；拖不順時用 ▲▼ */
 const edClear = () => document.querySelectorAll('#edList .edb, #edList .eda, #edList .edend').forEach(x => x.classList.remove('edb', 'eda', 'edend'));
@@ -1464,21 +1478,22 @@ const edDrop = e => {
 };
 edList.addEventListener('pointerup', edDrop); edList.addEventListener('pointercancel', edDrop);
 document.getElementById('edAddStage').addEventListener('click', () => { ED.st.push({title: '', title_en: '', time: '', desc: '', desc_en: '', ev: []}); edRender(); edSave(); });
-document.getElementById('edReset').addEventListener('click', () => { if (confirm(te('cfmReset'))) { ED.st = edFromHS(); edSave(); edMsg(te('fresh')); edRender(); } });
-function edExport() {                                            // 檢查有沒有填不完的事件，回傳 {text, n, skipped}；使用者取消回 null
+document.getElementById('edReset').addEventListener('click', () => edConfirm(te('cfmReset'), () => { ED.st = edFromHS(); edSave(); edMsg(te('fresh')); edRender(); }));
+function edExport(fn) {                                          // 檢查有沒有填不完的事件；有的話先問，確認後才以 {text, n, skipped} 呼叫 fn
   const x = edText();
-  if (x.skipped && !confirm(te('cfmSkip', x.skipped))) return null;
-  return x;
+  if (x.skipped) edConfirm(te('cfmSkip', x.skipped), () => fn(x)); else fn(x);
 }
 document.getElementById('edExport').addEventListener('click', () => {
-  const x = edExport(); if (!x) return;
-  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([x.text], {type: 'text/plain;charset=utf-8'}));
-  a.href = u; a.download = '通車順序.txt'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
-  edMsg(te('exported', x.n));
+  edExport(x => {
+    const a = document.createElement('a'), u = URL.createObjectURL(new Blob([x.text], {type: 'text/plain;charset=utf-8'}));
+    a.href = u; a.download = '通車順序.txt'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    edMsg(te('exported', x.n));
+  });
 });
 document.getElementById('edCopy').addEventListener('click', async () => {
-  const x = edExport(); if (!x) return;
-  try { await navigator.clipboard.writeText(x.text); edMsg(te('copied')); } catch (e) { edMsg(te('copyFail')); }
+  edExport(async x => {
+    try { await navigator.clipboard.writeText(x.text); edMsg(te('copied')); } catch (e) { edMsg(te('copyFail')); }
+  });
 });
 document.getElementById('edUpload').addEventListener('click', () => document.getElementById('edFile').click());
 document.getElementById('edFile').addEventListener('change', async e => {
@@ -1860,7 +1875,7 @@ function applyLang() {
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'en' ? 'zh' : 'en'; try { localStorage.setItem('lang', lang); } catch (e) {} applyLang(); });
 function show() {
   const h = location.hash.slice(1) || 'route', view = L[h] ? 'lines' : ['route', 'lines', 'stations', 'history'].includes(h) ? h : 'route';
-  document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === view));
+  document.querySelectorAll('main>section').forEach(s => s.classList.toggle('on', s.id === view));
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + view ? 'page' : 'false'));
   if (view === 'lines') board(L[h] ? h : cur);
   if (view === 'history') hEnter(); else hPause();
