@@ -32,6 +32,15 @@ class Sim:
         self.riding = True
         self.hand_empty = True
         self.clicks = []
+        self.fwd = False              # 玩家有沒有按住 W
+        self.pulse_until = -1.0       # 按鈕訊號（石頭按鈕約 1 秒）
+        self.rails = {}
+        s, step = 0.0, 0.5
+        while s <= self.L:
+            a, b = self.pos(s), self.pos(min(self.L, s + 0.5))
+            shape = 'east_west' if abs(b[0] - a[0]) >= abs(b[2] - a[2]) else 'north_south'
+            self.rails[tuple(rr.blk(a))] = f'minecraft:rail[shape={shape}]'
+            s += step
 
     # --- 幾何
     def pos(self, s):
@@ -58,7 +67,13 @@ class Sim:
             st = self.st[self.cur]
             if st['kind'] == 'auto' and self.dwell >= st.get('wait', 2.0):
                 self.mode = 'run'
+            if st['kind'] == 'button' and self.fwd and self.t <= self.pulse_until:
+                self.mode = 'run'             # 動力鐵軌只在按鈕訊號那一下有電，這時要有人往前推
+            if st['kind'] == 'push' and self.fwd:
+                self.mode = 'run'             # 沒有按鈕、要往前推出去的站
             return
+        if self.mode == 'blocked' and self.fwd and all(m.get('gone') for m in self.mobs if abs(m['s'] - 1 - self.s) < 0.5):
+            self.mode = 'run'
         if self.mode != 'run':
             return
         ns = self.s + V * dt
@@ -88,7 +103,7 @@ class Sim:
             p = tuple(x + random.uniform(-self.noise, self.noise) for x in p)
         return p, self.riding
     def blocks(self, pts):
-        m = {}
+        m = dict(self.rails)
         for st in self.st:
             if st['kind'] == 'pass':
                 continue
@@ -127,17 +142,13 @@ class Sim:
             st = self.st[self.cur]
             tb = self.targeted_block()
             if self.mode == 'dwell' and st['kind'] == 'button' and tb and list(tb[0]) == list(st['button']):
-                self.mode = 'run'
+                self.pulse_until = self.t + 1.0      # 只有訊號，車不會自己走
         else:
             for m in self.mobs:
                 if self.look and m['type'] == self.targeted_entity() and m['type'] in ('cow', 'sheep'):
                     m['gone'] = True      # 被打一下就跑開
-    def push_forward(self, secs):
-        if self.mode == 'dwell' and self.st[self.cur]['kind'] == 'push':
-            self.mode = 'run'                 # 沒有按鈕、要往前推出去的站
-        if self.mode == 'blocked' and all(m.get('gone') for m in self.mobs if abs(m['s'] - 1 - self.s) < 0.5):
-            self.mode = 'run'
-        self.sleep(secs)
+    def hold_forward(self, on):
+        self.fwd = bool(on)
     def main_hand_empty(self): return self.hand_empty
     def day_ticks(self): return 1000
     def world_name(self): return '礦車實驗'
@@ -170,7 +181,7 @@ def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, 
     sim.hand_empty = hand_empty
     game = type('G', (), {})()
     for k in ('now', 'sleep', 'echo', 'log', 'find_cart', 'cart_state', 'blocks', 'look_at', 'targeted_block',
-              'targeted_entity', 'click', 'push_forward', 'main_hand_empty', 'day_ticks', 'world_name'):
+              'targeted_entity', 'click', 'hold_forward', 'main_hand_empty', 'day_ticks', 'world_name'):
         setattr(game, k, getattr(sim, k))
     game.mobs = sim.mobs_near
     names = [f'S{i}' for i in range(len(ss))]
@@ -201,6 +212,10 @@ def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, 
     return rec, errs
 
 
+def sim_fwd_released(rec):
+    return rec.g.hold_forward.__self__.fwd is False
+
+
 def main():
     random.seed(1)
     bad = []
@@ -214,6 +229,12 @@ def main():
     pts = rr.aim_points((0, 0, 0), 'minecraft:stone_button')
     assert (0.5, 0.06, 0.5) in pts and (0.5, 0.5, 0.94) in pts
     assert rr.aim_points((0, 0, 0), 'minecraft:oak_button[face=floor,facing=east,powered=false]')[0] == (0.5, 0.06, 0.5)
+    # 2b 起站就是按鈕站：從鐵軌走向猜方向，按完按鈕馬上推
+    rec, e = run_case('起站按鈕發車', ['button', 'auto', 'button', 'auto', 'auto', 'auto']); bad += e
+    assert any(ev['kind'] == 'heading' for ev in rec.events), '起站要猜出方向'
+    assert [ev.get('how') for ev in rec.events if ev['kind'] == 'depart'][0] == 'button'
+    assert not any(ev['kind'] == 'pause' for ev in rec.events)
+    assert sim_fwd_released(rec)
     # 3 牛擋路：打一下＋往前推，區間標記 animal
     rec, e = run_case('牛擋路', ['auto'] * 6, mobs=[dict(type='cow', s=160)]); bad += e
     assert rec.legs[1]['flags'] == ['animal'], rec.legs[1]['flags']

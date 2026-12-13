@@ -30,6 +30,8 @@ CFG = dict(
     min_leg=6.0,        # 離上一站少於這個距離的停車不算新的一站
     auto_wait=6.0,      # 到站後等這麼久沒發車，就去按按鈕
     button_tries=2,     # 最多按幾次按鈕
+    button_hold=3.0,    # 按完按鈕後按住 W 最多幾秒（訊號很短，要馬上推）
+    hold_after=0.6,     # 車動了之後再多按住 W 幾秒，讓車衝出去
     feature_r=4,        # 找感應鐵軌／按鈕的範圍（格）
     jump=40.0,          # 一次取樣移動超過這個距離視為瞬移（標記可疑）
     mob_r=3.5,          # 停車時，這個範圍內的動物算擋路
@@ -258,8 +260,8 @@ class MinescriptGame:
         f = self.m.player_press_use if use else self.m.player_press_attack
         f(True); time.sleep(0.12); f(False)
 
-    def push_forward(self, secs):
-        self.m.player_press_forward(True); time.sleep(secs); self.m.player_press_forward(False)
+    def hold_forward(self, on):
+        self.m.player_press_forward(bool(on))
 
     def main_hand_empty(self):
         h = self.m.player_hand_items()
@@ -406,13 +408,41 @@ class Recorder:
         f['buttons'].sort(key=lambda q: dist3(q, b))
         return f
 
+    def rail_heading(self, p):
+        """起站還不知道往哪走時，看腳下鐵軌的走向和哪一邊有接下去的鐵軌來猜方向。
+        只有一邊接得下去（起站多半是端點站）才算數，兩邊都有就不猜。"""
+        b = blk(p)
+        dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        pts, owner = [], []
+        for d in dirs:
+            for k in range(1, 4):
+                for dy in (-1, 0, 1):
+                    pts.append((b[0] + d[0] * k, b[1] + dy, b[2] + d[1] * k)); owner.append((d, k))
+        types = self.g.blocks(pts + [tuple(b)])
+        here = types[-1] or ''
+        m = re.search(r'shape=(\w+)', here)
+        allowed = dirs
+        if m:
+            sh = m.group(1)
+            if 'north' in sh or 'south' in sh:
+                allowed = [(0, 1), (0, -1)] if ('east' not in sh and 'west' not in sh) else None
+            elif 'east' in sh or 'west' in sh:
+                allowed = [(1, 0), (-1, 0)]
+            if allowed is None:          # 彎道，不猜
+                return None
+        hits = {}
+        for (d, k), t in zip(owner, types):
+            if d in allowed and t and t.split('[')[0].endswith('rail'):
+                hits.setdefault(d, set()).add(k)
+        good = [d for d, ks in hits.items() if 1 in ks and len(ks) >= 2]
+        return tuple(float(x) for x in good[0]) if len(good) == 1 else None
+
     def press_button(self, p, f, tried):
         """按停車點附近的按鈕（手動發車站在鐵軌旁的 1×2 方塊上都有一顆）。
         按鈕很薄，對準方塊正中央常會穿過去指到後面的方塊，所以依按鈕貼的面換幾個瞄準點，
-        直到準心真的指著按鈕才按。"""
-        for q in f['buttons']:
-            if tuple(q) in tried:
-                continue
+        直到準心真的指著按鈕才按。每顆按鈕先按一次；都按過了就再按最近的那顆。"""
+        order = [q for q in f['buttons'] if tuple(q) not in tried] or f['buttons'][:1]
+        for q in order:
             tried.add(tuple(q))
             for a in aim_points(q, f['btype'].get(tuple(q), '')):
                 self.g.look_at(*a)
@@ -425,14 +455,26 @@ class Recorder:
             self.ev('button_miss', p, button=list(q))
         return False
 
-    def push(self, p):
+    def drive(self, p, secs):
+        """轉向行進方向、按住 W，車一動就再多推一下讓它衝出去。回傳車有沒有動。"""
         h = self.heading()
         if not h:
             return False
         self.g.look_at(p[0] + h[0] * 8, p[1] + 1.2, p[2] + h[1] * 8)
-        self.g.push_forward(1.5)
+        self.g.hold_forward(True)
+        try:
+            moved = self.wait(secs, until_move_from=p)
+            if moved:
+                self.wait(self.c['hold_after'])
+        finally:
+            self.g.hold_forward(False)
+        return moved
+
+    def push(self, p):
+        if not self.heading():
+            return False
         self.ev('push', p)
-        return True
+        return self.drive(p, 1.5)
 
     # ---- 狀態
     def arrive(self, p):
@@ -466,23 +508,32 @@ class Recorder:
         self.leg_t0 = self.g.now()
 
     def depart(self, p):
-        """停在車站：等自動發車；不動就按按鈕；還不動就往原本的行進方向推車；再不動就等人手動發車。"""
-        tried, presses = set(), 0
-        while True:
-            if self.wait(self.c['auto_wait'] if presses == 0 else 3.0, until_move_from=p):
-                self.departed(p, 'button' if presses else 'auto')
+        """停在車站：等自動發車；不動就按按鈕，按完馬上轉回行進方向按住 W（按鈕訊號很短，
+        等一下才推就來不及）；還不動就往行進方向推車；再不動就等人手動發車。"""
+        if self.wait(self.c['auto_wait'], until_move_from=p):
+            self.departed(p, 'auto')
+            return
+        if not self.heading():                # 起站：從鐵軌走向猜方向
+            h = self.rail_heading(p)
+            if h:
+                self._dir, self._dp = h, p
+                self.ev('heading', p, guess=list(h))
+        f = self.features(p)
+        tried = set()
+        for _ in range(self.c['button_tries']):
+            if not self.press_button(p, f, tried):
+                break
+            if self.heading():
+                moved = self.drive(p, self.c['button_hold'])
+            else:
+                moved = self.wait(3.0, until_move_from=p)
+            if moved:
+                self.departed(p, 'button')
                 return
-            if presses < self.c['button_tries']:
-                f = self.features(p)
-                if self.press_button(p, f, tried):
-                    presses += 1
-                    continue
-                presses = self.c['button_tries']
-            break
-        if self.heading():                    # 中途站才知道方向；起站不知道往哪推，交給人
+        if self.heading():                    # 不知道方向就不推，交給人
             for _ in range(2):
-                self.push(p)
-                if self.wait(1.5, until_move_from=p):
+                self.ev('push', p)
+                if self.drive(p, 1.5):
                     self.flags.add('manual_depart')
                     self.departed(p, 'push')
                     return
@@ -515,7 +566,7 @@ class Recorder:
                     self.say(f'前方有 {m["type"].split(".")[-1]} 擋路（{why}），請手動趕開。')
             else:
                 self.flags.add('stuck')
-            if self.push(p) and self.wait(1.5, until_move_from=p):
+            if self.push(p):
                 return
             if self.wait(1.0, until_move_from=p):
                 return

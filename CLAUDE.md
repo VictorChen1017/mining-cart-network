@@ -244,6 +244,7 @@ python test_page.py index.html test_shots
   - 匯出影片：已做（見上方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
 - [ ] **完整改線紀錄**：使用者稍後提供。到時把第 8、9、10 期等依實際改線改寫（例如阿卡林格勒–花之塔目前第 9 期寫紅線，實際是第 8 期中灰線、第 10 期改歸紅線）。branch `feature/history-reroute` 的機制尚未實測（見 DEVLOG）。
 - [ ] 黃線、開南線的快車停靠站（緩急分離）
-- [ ] 實測區間距離（存到 `dist`）：量測腳本在 `minescript/`（branch `feature/ride-distance`），等使用者在遊戲裡試搭。高鐵、運河由使用者自己量，填 `minescript/高鐵運河站距_手填.csv`
+- [ ] 實測區間距離（存到 `dist`）：量測腳本在 `minescript/`（branch `feature/ride-distance`）。2026-12-13 紅線 22 段已量完併入（22/369 段），其他線待使用者搭。高鐵、運河由使用者自己量，填 `minescript/高鐵運河站距_手填.csv`
+- [ ] 使用者的新點子（還沒開始，見 `交接文件.md` 第 8 節）：車內到站播報系統（顯示路線顏色）、發車前用指令方塊設定行車方向
 - [ ] 部分路線的正式線名與代號
 - [ ] 4 個小寫開頭的英文站名（hero valley、kulun、misumi、dungeon）要不要改成大寫
