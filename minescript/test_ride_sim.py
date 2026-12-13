@@ -97,7 +97,7 @@ class Sim:
             if st['kind'] == 'auto':
                 m[(b[0] - 3, b[1], b[2])] = 'minecraft:detector_rail[powered=false]'
             if st.get('button'):
-                m[tuple(st['button'])] = 'minecraft:stone_button[face=wall,powered=false]'
+                m[tuple(st['button'])] = f'minecraft:stone_button[face={st.get("face", "wall")},facing=north,powered=false]'
         boost = tuple(rr.blk(self.pos(40)))
         m[boost] = 'minecraft:powered_rail[powered=true,shape=east_west]'
         return [m.get(tuple(p), 'minecraft:air') for p in pts]
@@ -107,9 +107,13 @@ class Sim:
                 for m in self.mobs if not m.get('gone') and rr.dist3(p, self.pos(m['s'])) <= r]
     def look_at(self, x, y, z): self.look = (x, y, z)
     def targeted_block(self):
+        # 按鈕很薄：只有瞄到按鈕實際所在的位置才算指到（地上的按鈕在方塊底部，牆上 facing=north 的在南側）
         for st in self.st:
             q = st.get('button')
-            if q and self.look and rr.dist3(self.look, (q[0] + .5, q[1] + .5, q[2] + .5)) < 0.3:
+            if not q or not self.look:
+                continue
+            hit = (q[0] + .5, q[1] + .06, q[2] + .5) if st.get('face') == 'floor' else (q[0] + .5, q[1] + .5, q[2] + .94)
+            if rr.dist3(self.look, hit) < 0.2:
                 return list(q), 'minecraft:stone_button'
         return None
     def targeted_entity(self):
@@ -129,6 +133,8 @@ class Sim:
                 if self.look and m['type'] == self.targeted_entity() and m['type'] in ('cow', 'sheep'):
                     m['gone'] = True      # 被打一下就跑開
     def push_forward(self, secs):
+        if self.mode == 'dwell' and self.st[self.cur]['kind'] == 'push':
+            self.mode = 'run'                 # 沒有按鈕、要往前推出去的站
         if self.mode == 'blocked' and all(m.get('gone') for m in self.mobs if abs(m['s'] - 1 - self.s) < 0.5):
             self.mode = 'run'
         self.sleep(secs)
@@ -154,9 +160,11 @@ def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, 
     stations = []
     for i, (s, k) in enumerate(zip(ss, stations_kind)):
         st = dict(s=s, kind=k, wait=2.0)
-        if k == 'button':
+        if k in ('button', 'button_floor'):
             b = rr.blk(sim0.pos(s))
-            st['button'] = [b[0], b[1] + 1, b[2] + 2]
+            st['button'] = [b[0], b[1] + 1, b[2] + 2]      # 鐵軌旁 1×2 方塊上的按鈕
+            if k == 'button_floor':
+                st['kind'], st['face'] = 'button', 'floor'
         stations.append(st)
     sim = Sim(pts, stations, mobs, noise, user)
     sim.hand_empty = hand_empty
@@ -199,8 +207,13 @@ def main():
     # 1 全部自動發車
     rec, e = run_case('全部自動發車', ['auto'] * 6); bad += e
     # 2 混合：按鈕發車
-    rec, e = run_case('按鈕發車＋座標抖動', ['auto', 'button', 'auto', 'button', 'auto', 'auto'], noise=0.004); bad += e
-    assert any(ev['kind'] == 'button' for ev in rec.events), '沒有按按鈕'
+    rec, e = run_case('按鈕發車（牆上、方塊頂）＋座標抖動', ['auto', 'button', 'auto', 'button_floor', 'auto', 'auto'], noise=0.004); bad += e
+    assert sum(ev['kind'] == 'button' for ev in rec.events) == 2, '兩顆按鈕都要按到'
+    assert not any('manual_depart' in L['flags'] for L in rec.legs)
+    # 瞄準點：方塊字串沒有狀態時也要試到地上和牆上的位置
+    pts = rr.aim_points((0, 0, 0), 'minecraft:stone_button')
+    assert (0.5, 0.06, 0.5) in pts and (0.5, 0.5, 0.94) in pts
+    assert rr.aim_points((0, 0, 0), 'minecraft:oak_button[face=floor,facing=east,powered=false]')[0] == (0.5, 0.06, 0.5)
     # 3 牛擋路：打一下＋往前推，區間標記 animal
     rec, e = run_case('牛擋路', ['auto'] * 6, mobs=[dict(type='cow', s=160)]); bad += e
     assert rec.legs[1]['flags'] == ['animal'], rec.legs[1]['flags']
@@ -213,6 +226,10 @@ def main():
     # 6 手上拿東西時不打牛，改等人處理
     rec, e = run_case('手上有東西不打牛', ['auto'] * 6, mobs=[dict(type='cow', s=160)], hand_empty=False, user=[(70, 'shoo')]); bad += e
     assert not any(ev['kind'] == 'hit' for ev in rec.events)
+    # 7 中途站按不到按鈕：往原行進方向推出去，標記手動發車、不算往回走
+    rec, e = run_case('中途站往前推出', ['auto', 'auto', 'push', 'auto', 'auto', 'auto']); bad += e
+    assert 'manual_depart' in rec.legs[2]['flags'] and 'reverse' not in rec.legs[2]['flags'], rec.legs[2]
+    assert any(ev['kind'] == 'depart' and ev.get('how') == 'push' for ev in rec.events)
     # 路線解析
     lines = rr.load_lines()
     L = {l['id']: l for l in lines}

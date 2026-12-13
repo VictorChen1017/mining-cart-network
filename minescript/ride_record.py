@@ -135,6 +135,30 @@ def blk(p):
     return [math.floor(p[0]), math.floor(p[1]), math.floor(p[2])]
 
 
+def aim_points(q, t):
+    """按鈕的瞄準點。方塊字串有狀態（face、facing）時先瞄按鈕實際的位置，再試其他幾個點。"""
+    x, y, z = q
+    st = {}
+    if '[' in t:
+        for kv in t.split('[', 1)[1].rstrip(']').split(','):
+            if '=' in kv:
+                k, v = kv.split('=', 1); st[k.strip()] = v.strip()
+    face, facing = st.get('face'), st.get('facing')
+    pts = []
+    if face == 'floor':
+        pts.append((x + .5, y + .06, z + .5))
+    elif face == 'ceiling':
+        pts.append((x + .5, y + .94, z + .5))
+    elif face == 'wall' and facing in ('north', 'south', 'east', 'west'):
+        pts.append({'north': (x + .5, y + .5, z + .94), 'south': (x + .5, y + .5, z + .06),
+                    'east': (x + .06, y + .5, z + .5), 'west': (x + .94, y + .5, z + .5)}[facing])
+    for a in [(x + .5, y + .06, z + .5), (x + .5, y + .5, z + .5), (x + .5, y + .94, z + .5),
+              (x + .5, y + .5, z + .94), (x + .5, y + .5, z + .06), (x + .06, y + .5, z + .5), (x + .94, y + .5, z + .5)]:
+        if a not in pts:
+            pts.append(a)
+    return pts
+
+
 def _get(o, k):
     if o is None:
         return None
@@ -330,7 +354,7 @@ class Recorder:
         r = self.c['feature_r']
         pts = [(b[0] + dx, b[1] + dy, b[2] + dz) for dx in range(-r, r + 1) for dy in range(-2, 3) for dz in range(-r, r + 1)]
         types = self.g.blocks(pts)
-        f = dict(brake=False, detector=False, buttons=[])
+        f = dict(brake=False, detector=False, buttons=[], btype={})
         for q, t in zip(pts, types):
             t = t or ''
             near = abs(q[0] - b[0]) <= 1 and abs(q[2] - b[2]) <= 1 and -1 <= q[1] - b[1] <= 0
@@ -339,22 +363,27 @@ class Recorder:
             elif 'detector_rail' in t:
                 f['detector'] = True
             elif t.split('[')[0].endswith('_button'):
-                f['buttons'].append(q)
+                f['buttons'].append(q); f['btype'][tuple(q)] = t
         f['buttons'].sort(key=lambda q: dist3(q, b))
         return f
 
     def press_button(self, p, f, tried):
+        """按停車點附近的按鈕（手動發車站在鐵軌旁的 1×2 方塊上都有一顆）。
+        按鈕很薄，對準方塊正中央常會穿過去指到後面的方塊，所以依按鈕貼的面換幾個瞄準點，
+        直到準心真的指著按鈕才按。"""
         for q in f['buttons']:
             if tuple(q) in tried:
                 continue
             tried.add(tuple(q))
-            self.g.look_at(q[0] + 0.5, q[1] + 0.5, q[2] + 0.5)
-            self.g.sleep(0.15)
-            tb = self.g.targeted_block()
-            if tb and list(tb[0]) == list(q):
-                self.g.click(use=True)
-                self.ev('button', p, button=list(q))
-                return True
+            for a in aim_points(q, f['btype'].get(tuple(q), '')):
+                self.g.look_at(*a)
+                self.g.sleep(0.15)
+                tb = self.g.targeted_block()
+                if tb and list(tb[0]) == list(q):
+                    self.g.click(use=True)
+                    self.ev('button', p, button=list(q))
+                    return True
+            self.ev('button_miss', p, button=list(q))
         return False
 
     def push(self, p):
@@ -385,13 +414,24 @@ class Recorder:
             self.save()
             self.say(f'{self.line["label"]} {self.route[0]}→{b} 量完了，檔案在 ride_logs/。')
 
+    def departed(self, p, how):
+        """記錄發車；行進方向和上一段相反時提醒（車往回走，距離會多算）。"""
+        h = self.heading()
+        if h and self.last:
+            dx, dz = self.last[0] - p[0], self.last[2] - p[2]
+            if dx * h[0] + dz * h[1] < 0:
+                self.flags.add('reverse')
+                self.say(f'車好像往回走了（往 {self.route[self.idx - 1] if self.idx else "反方向"}），'
+                         f'請把車推回往 {self.route[self.idx + 1]} 的方向；這一段會標記為要重量。')
+        self.ev('depart', self.last, how=how)
+        self.leg_t0 = self.g.now()
+
     def depart(self, p):
-        """停在車站：等自動發車；不動就按按鈕；再不動就等人手動發車。"""
-        t_stop, tried, presses = self.g.now(), set(), 0
+        """停在車站：等自動發車；不動就按按鈕；還不動就往原本的行進方向推車；再不動就等人手動發車。"""
+        tried, presses = set(), 0
         while True:
             if self.wait(self.c['auto_wait'] if presses == 0 else 3.0, until_move_from=p):
-                self.ev('depart', self.last, how='button' if presses else 'auto')
-                self.leg_t0 = self.g.now()
+                self.departed(p, 'button' if presses else 'auto')
                 return
             if presses < self.c['button_tries']:
                 f = self.features(p)
@@ -400,13 +440,19 @@ class Recorder:
                     continue
                 presses = self.c['button_tries']
             break
+        if self.heading():                    # 中途站才知道方向；起站不知道往哪推，交給人
+            for _ in range(2):
+                self.push(p)
+                if self.wait(1.5, until_move_from=p):
+                    self.flags.add('manual_depart')
+                    self.departed(p, 'push')
+                    return
         self.flags.add('manual_depart')
         self.ev('pause', p, why='depart', station=self.route[self.idx])
-        self.say(f'在 {self.route[self.idx]} 發不了車，等你手動發車（按按鈕或推車），車一動就繼續。')
+        self.say(f'在 {self.route[self.idx]} 發不了車，請手動發車：按旁邊方塊上的按鈕，或把車往 {self.route[self.idx + 1]} 的方向推出去。車一動就繼續。')
         while not self.wait(self.c['remind'], until_move_from=p):
-            self.say(f'還在等 {self.route[self.idx]} 發車。要結束請輸入 \\killjob -1')
-        self.ev('depart', self.last, how='manual')
-        self.leg_t0 = self.g.now()
+            self.say(f'還在等 {self.route[self.idx]} 發車（往 {self.route[self.idx + 1]}）。要結束請輸入 \\killjob -1')
+        self.departed(p, 'manual')
 
     def stall(self, p):
         """站間停車：多半是動物擋路。推開動物、往前推車；不行就等人處理。"""
@@ -473,7 +519,7 @@ class Recorder:
         return True
 
 
-FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移')
+FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
 
 
 def main(argv):

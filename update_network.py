@@ -586,7 +586,8 @@ def history_coverage(data):
 
 
 # ---------------------------------------------------------------- 站距（遊戲內實測）
-FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移')
+FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
+SKIP_FLAGS = {'jump': '有瞬移', 'reverse': '車曾往回走'}     # 距離會多算，預設不併入
 
 
 def mclines(data):
@@ -650,8 +651,9 @@ def merge_dist(data, paths, include_flagged=False):
             if _ekey(g['from'], g['to']) not in line_edges(l):
                 rep.append(f'錯誤：{tag} 不是{l["label"]}上相鄰的兩站，略過'); continue
             fl = g.get('flags') or []
-            if 'jump' in fl and not include_flagged:
-                rep.append(f'略過：{tag} 量的時候有瞬移，距離不可靠（確定要用請加 --include-flagged）'); continue
+            bad = [SKIP_FLAGS[x] for x in fl if x in SKIP_FLAGS]
+            if bad and not include_flagged:
+                rep.append(f'略過：{tag} 量的時候{"、".join(bad)}，距離不可靠，建議重量（確定要用請加 --include-flagged）'); continue
             if fl:
                 rep.append(f'提示：{tag} {g["dist"]} 格，{"、".join(FLAG_ZH.get(x, x) for x in fl)}（距離照軌道算，仍併入）')
             a, b, d = g['from'], g['to'], round(float(g['dist']), 1)
