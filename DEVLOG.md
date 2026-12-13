@@ -7,7 +7,8 @@
 ## 2026-12-13 — 合併路網發展分支到 main（claude.ai 端）
 - **做了什麼**：把 `feature/history-reroute`（到 `b6b82fc`）fast-forward 合併進 `main`。這條分支已經包含 `feature/history-animation` 的全部內容（匯出影片、圖例、生長方向規則、CLAUDE.md 已知陷阱），再加上改線機制、11 期正式改線紀錄、督鈞雁–哲寧改歸粉紫線。
 - **驗證**：`update_network.py check` 全部通過（26 線、258 站、4 組站外轉乘）；`test_page.py` 四種組合（中／英 × 桌機／手機）都 OK，看過路網發展分頁的桌機與手機截圖。路網資料區塊（lines、walks、stations、map）和合併前的 main 完全相同，只多了 `history`。
-- **還沒決定**：`feature/history-animation` 已被 reroute 涵蓋，是否刪除這條分支由使用者決定。
+- **分支清理**：使用者同意刪除 `feature/history-animation`。逐項比對過函式、字串、`update_network.py`、DEVLOG 與 CLAUDE.md 段落，內容都已在 `main`，只有那 11 個 commit 的紀錄只在該分支。但 claude.ai 端的 git proxy 擋下刪遠端分支和推 tag（都回 HTTP 403），所以分支還在，改請使用者在 GitHub 網頁刪除。
+- **學到的事（proxy）**：claude.ai 端只能推一般分支，不能刪分支、不能推 tag。需要這兩種操作時交給使用者或 Muse。
 - **學到的事**：snapshot push 的分支不會以另一條分支為祖先，判斷是否涵蓋要比對檔案內容，不能只看 commit 圖。
 
 ## 2026-12-13 — 改歸類新線延伸方向（Muse）
