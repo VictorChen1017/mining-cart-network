@@ -11,15 +11,21 @@
   python update_network.py inject  data.json index.html
   python update_network.py merge   index.html --aarc export.txt [--svg map.svg] [--date YYYY-MM-DD] [--dry-run]
   python update_network.py history index.html 通車順序.txt [--dry-run]
+  python update_network.py mclines index.html minescript/mc_lines.json
+  python update_network.py dist    index.html ride_logs/*.json 高鐵運河.csv [--dry-run] [--include-flagged]
 
 merge 會用 AARC 匯出的路線文字更新路線與站序，並保留既有的設定
 （代號、英文名、顯示方向、站外轉乘、距離）。給了 --svg（AARC 匯出的 SVG）時，
 也會更新路網圖線形、車站位置與英文站名。
 
+mclines 匯出遊戲內量站距腳本（minescript/ride_record.py）要用的路線清單。
+dist 把搭車記錄（ride_record 產生的 .json）或手填的 .csv（起站,迄站,路線,距離）
+併進 dist，停車座標存到 coords（{站名: {路線id: [x, y, z]}}）。
+
 merge / --svg 需要：pip install svgpathtools numpy scipy
 check / extract / inject 只用標準函式庫。
 """
-import argparse, json, math, re, sys
+import argparse, json, math, os, re, sys
 from collections import Counter, defaultdict
 
 BLOCK = re.compile(r'(<script id="network-data" type="application/json">)(.*?)(</script>)', re.S)
@@ -258,6 +264,8 @@ def merge(data, aarc_lines, svg=None, date=None):
     data['walks'] = keep
     ids = {l['id'] for l in lines}
     data['dist'] = {k: v for k, v in data.get('dist', {}).items() if k.split('|')[0] in names and k.split('|')[1] in names and k.split('|')[2] in ids}
+    if 'coords' in data:
+        data['coords'] = {st_: {i: xyz for i, xyz in v.items() if i in ids} for st_, v in data['coords'].items() if st_ in names}
     # 路網圖
     if svg:
         svg_st, paths, rivers = svg
@@ -577,6 +585,104 @@ def history_coverage(data):
     return r['miss'], r['dup']
 
 
+# ---------------------------------------------------------------- 站距（遊戲內實測）
+FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移')
+
+
+def mclines(data):
+    keep = ('id', 'label', 'code', 'system', 'loop', 'stations', 'branches')
+    return dict(updated=data.get('updated'), note='由 update_network.py mclines 產生，給 minescript/ride_record.py 用',
+                lines=[{k: l.get(k) for k in keep} for l in data['lines']])
+
+
+def line_edges(l):
+    return {_ekey(a, b) for a, nb in line_graph(l).items() for b in nb}
+
+
+def dist_coverage(data):
+    """回傳 {路線id: (已量區間數, 區間總數)}。"""
+    out = {}
+    for l in data['lines']:
+        es = line_edges(l)
+        have = sum(1 for a, b in es if f'{a}|{b}|{l["id"]}' in data['dist'] or f'{b}|{a}|{l["id"]}' in data['dist'])
+        out[l['id']] = (have, len(es))
+    return out
+
+
+def read_dist_file(path):
+    """回傳 (區間清單, 停車座標清單, 附註)。區間 = dict(from, to, line, dist, flags)。"""
+    if path.lower().endswith('.csv'):
+        import csv
+        rows = list(csv.reader(open(path, encoding='utf-8-sig')))
+        legs = []
+        for r in rows:
+            r = [c.strip() for c in r]
+            if len(r) < 4 or not r[0] or r[0].startswith('#'):
+                continue
+            try:
+                d = float(r[3])
+            except ValueError:
+                continue                       # 標題列
+            legs.append(dict(**{'from': r[0], 'to': r[1]}, line=r[2], dist=d, flags=r[5].split() if len(r) > 5 and r[5] else []))
+        return legs, [], []
+    log = json.load(open(path, encoding='utf-8'))
+    note = [] if log.get('complete') else [f'{path}：這趟沒有跑完（量到 {len(log.get("legs", []))} 個區間），只併入量好的部分']
+    stops = [(st, log['line'], xyz) for st, xyz in log.get('stops', {}).items()]
+    return log.get('legs', []), stops, note
+
+
+def merge_dist(data, paths, include_flagged=False):
+    rep = []
+    L = data['lines']
+    data.setdefault('dist', {})
+    coords = data.setdefault('coords', {})
+    added = changed = same = 0
+    for path in paths:
+        if not os.path.exists(path):
+            rep.append(f'錯誤：找不到檔案 {path}'); continue
+        legs, stops, note = read_dist_file(path)
+        rep += note
+        for g in legs:
+            l = find_line(L, str(g['line']))
+            tag = f'{path}：{g["from"]}→{g["to"]}（{g["line"]}）'
+            if not l:
+                rep.append(f'錯誤：{tag} 找不到路線'); continue
+            if _ekey(g['from'], g['to']) not in line_edges(l):
+                rep.append(f'錯誤：{tag} 不是{l["label"]}上相鄰的兩站，略過'); continue
+            fl = g.get('flags') or []
+            if 'jump' in fl and not include_flagged:
+                rep.append(f'略過：{tag} 量的時候有瞬移，距離不可靠（確定要用請加 --include-flagged）'); continue
+            if fl:
+                rep.append(f'提示：{tag} {g["dist"]} 格，{"、".join(FLAG_ZH.get(x, x) for x in fl)}（距離照軌道算，仍併入）')
+            a, b, d = g['from'], g['to'], round(float(g['dist']), 1)
+            k1, k2 = f'{a}|{b}|{l["id"]}', f'{b}|{a}|{l["id"]}'
+            key = k2 if k2 in data['dist'] and k1 not in data['dist'] else k1
+            old = data['dist'].get(key)
+            if old is None:
+                added += 1
+            elif abs(old - d) < 0.05:
+                same += 1
+            else:
+                changed += 1
+                if abs(old - d) > max(3, 0.03 * old):
+                    rep.append(f'提示：{l["label"]} {a}–{b} 原本 {old} 格，新量到 {d} 格（差 {abs(old - d) / old:.0%}），已改用新值')
+            data['dist'][key] = d
+        for st_, lid, xyz in stops:
+            if lid in {l['id'] for l in L} and st_ in all_stations(next(l for l in L if l['id'] == lid)):
+                coords.setdefault(st_, {})[lid] = [int(v) for v in xyz]
+    rep.insert(0, f'新增 {added}、更新 {changed}、相同 {same} 個區間距離；停車座標 {sum(len(v) for v in coords.values())} 筆')
+    cov = dist_coverage(data)
+    done = [l['label'] for l in L if cov[l['id']][0] == cov[l['id']][1]]
+    part = [f'{l["label"]} {cov[l["id"]][0]}/{cov[l["id"]][1]}' for l in L if 0 < cov[l['id']][0] < cov[l['id']][1]]
+    have, tot = sum(v[0] for v in cov.values()), sum(v[1] for v in cov.values())
+    rep.append(f'目前 {have}/{tot} 個區間有距離。全部量完的路線：{"、".join(done) or "無"}')
+    if part:
+        rep.append(f'量了一部分：{"、".join(part)}')
+    if have < tot:
+        rep.append('全部區間（含高鐵、運河）都有距離後，網站的轉乘查詢才會改用時間計算')
+    return data, rep
+
+
 # ---------------------------------------------------------------- check
 def check(data):
     err, todo = [], []
@@ -663,6 +769,19 @@ def check(data):
             todo.append(f'通車順序第 {n} 期有 {len(es)} 段之前已經通車：{L[lid]["label"]} {"、".join(es[:3])}{" 等" if len(es) > 3 else ""}')
     else:
         todo.append('還沒有通車順序（路網發展動畫）：python update_network.py history index.html 通車順序.txt')
+    Lid = {l['id']: l for l in data['lines']}
+    for k, v in data.get('dist', {}).items():
+        p = k.split('|')
+        if len(p) != 3 or p[2] not in Lid or _ekey(p[0], p[1]) not in line_edges(Lid[p[2]]):
+            err.append(f'距離 {k}：不是路線上相鄰的兩站')
+        elif not isinstance(v, (int, float)) or v <= 0:
+            err.append(f'距離 {k}：值 {v!r} 不是正數')
+    for s_, v in data.get('coords', {}).items():
+        if s_ not in names:
+            err.append(f'停車座標：站 {s_} 不存在')
+        for lid, xyz in v.items():
+            if lid not in Lid or len(xyz) != 3:
+                err.append(f'停車座標 {s_}／{lid}：路線不存在或座標格式錯誤')
     auto = [s for s, v in data['stations'].items() if v.get('auto')]
     return err, todo, auto, names
 
@@ -674,6 +793,9 @@ def main():
     p = sub.add_parser('extract'); p.add_argument('html'); p.add_argument('json')
     p = sub.add_parser('inject'); p.add_argument('json'); p.add_argument('html')
     p = sub.add_parser('history'); p.add_argument('html'); p.add_argument('order'); p.add_argument('--dry-run', action='store_true')
+    p = sub.add_parser('mclines'); p.add_argument('html'); p.add_argument('json')
+    p = sub.add_parser('dist'); p.add_argument('html'); p.add_argument('files', nargs='+')
+    p.add_argument('--dry-run', action='store_true'); p.add_argument('--include-flagged', action='store_true')
     p = sub.add_parser('merge'); p.add_argument('html'); p.add_argument('--aarc', required=True); p.add_argument('--svg')
     p.add_argument('--date'); p.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -694,6 +816,21 @@ def main():
         print(f'已寫入 {a.html}')
         return
     html, data = read_html(a.html)
+    if a.cmd == 'mclines':
+        json.dump(mclines(data), open(a.json, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        print(f'已輸出 {a.json}（{len(data["lines"])} 條線）')
+        return
+    if a.cmd == 'dist':
+        data, rep = merge_dist(data, a.files, a.include_flagged)
+        print('== 站距 ==', *rep, sep='\n- ')
+        if any(x.startswith('錯誤') for x in rep):
+            print('\n有錯誤的區間已略過，其餘照常處理。')
+        err, *_ = check(data)
+        if err:
+            print('檢查有錯誤，未寫入：', *err, sep='\n  '); sys.exit(1)
+        if not a.dry_run:
+            write_html(a.html, html, data)
+            print(f'\n已寫入 {a.html}')
     if a.cmd == 'history':
         stages, perr = parse_history(a.order)
         hist, rep = resolve_history(data, stages)
