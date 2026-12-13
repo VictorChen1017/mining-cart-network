@@ -10,6 +10,7 @@
   python update_network.py extract index.html data.json
   python update_network.py inject  data.json index.html
   python update_network.py merge   index.html --aarc export.txt [--svg map.svg] [--date YYYY-MM-DD] [--dry-run]
+  python update_network.py history index.html 通車順序.txt [--dry-run]
 
 merge 會用 AARC 匯出的路線文字更新路線與站序，並保留既有的設定
 （代號、英文名、顯示方向、站外轉乘、距離）。給了 --svg（AARC 匯出的 SVG）時，
@@ -268,9 +269,312 @@ def merge(data, aarc_lines, svg=None, date=None):
         extra = set(svg_st) - names
         if extra:
             rep.append(f'SVG 有、匯出文字沒有的站（未放進資料）：{sorted(extra)}')
+    if data.get('history', {}).get('stages'):
+        raw = [dict(n=s['n'], title=s.get('title'), title_en=s.get('title_en'), desc=s.get('desc'), desc_en=s.get('desc_en'),
+                    time=s.get('time'), segs=[{k: v for k, v in g.items() if k not in ('chains', 'chains2', 'geo', 'approx')} for g in s['segs']]) for s in data['history']['stages']]
+        data['history'], hr = resolve_history(data, raw)
+        rep += [f'通車順序：{x}' for x in hr]
     if date:
         data['updated'] = date
     return data, rep
+
+
+# ---------------------------------------------------------------- 通車順序（路網發展動畫）
+def line_graph(line):
+    """路線自己的相鄰表（含環線閉合、支線）。"""
+    g = defaultdict(list)
+    seqs = [line['stations'] + ([line['stations'][0]] if line['loop'] else [])] + line['branches']
+    for seq in seqs:
+        for a, b in zip(seq, seq[1:]):
+            g[a].append(b); g[b].append(a)
+    return g
+
+
+def line_path(g, a, b):
+    """路線內最短路徑（環線自動走短邊）。"""
+    prev, q = {a: None}, [a]
+    while q:
+        x = q.pop(0)
+        if x == b:
+            out = []
+            while x is not None:
+                out.append(x); x = prev[x]
+            return out[::-1]
+        for y in g[x]:
+            if y not in prev:
+                prev[y] = x; q.append(y)
+    return None
+
+
+def _nk(x):
+    x = (x or '').strip().lower().replace('（', '(').replace('）', ')')
+    return re.sub(r'線$', '', x)
+
+
+def find_line(lines, key):
+    k = _nk(key)
+    for l in lines:
+        cands = [l['id'], l.get('code'), l.get('label'), l.get('name'), l.get('label_en')]
+        if any(c and (c.lower() == key.strip().lower() or _nk(c) == k) for c in cands):
+            return l
+    return None
+
+
+def _ekey(a, b):
+    return tuple(sorted((a, b)))
+
+
+def resolve_seg(lines, row, aug=None):
+    """row = dict(line, from, to, via)。回傳 (chains, 錯誤訊息, 附註)。chains 是站序清單的清單。
+    aug = {路線id: {邊: 來源路線id 或 None}}：改線／刪線留下的、現有路網已不存在的區間，讓當時的增線能對得上。
+    附註 = dict(geo=借用線形的路線 id；approx=True 表示有區間只能用站到站直線近似)。"""
+    l = find_line(lines, row['line'])
+    if not l:
+        return None, f'找不到路線「{row["line"]}」', {}
+    if row['from'] == '全線':
+        seq = l['stations'] + ([l['stations'][0]] if l['loop'] else [])
+        return [seq] + [list(b) for b in l['branches']], None, {}
+    g = line_graph(l)
+    native = {_ekey(a, b) for a in g for b in g[a]}
+    extra = (aug or {}).get(l['id'], {})
+    for (a, b) in extra:
+        g[a].append(b); g[b].append(a)
+    pts = [row['from']] + ([row['via']] if row.get('via') else []) + [row['to']]
+    for s in pts:
+        if s not in g:
+            return None, f'{l["label"]} 沒有「{s}」這站', {}
+    chain = [pts[0]]
+    for a, b in zip(pts, pts[1:]):
+        p = line_path(g, a, b)
+        if not p:
+            return None, f'{l["label"]} 上 {a} 到 {b} 不相連', {}
+        chain += p[1:]
+    note = {}
+    for a, b in zip(chain, chain[1:]):
+        k = _ekey(a, b)
+        if k not in native:
+            src = extra.get(k)
+            if src:
+                note.setdefault('geo', src)
+            else:
+                note['approx'] = True
+    return [chain], None, note
+
+
+REMOVE_WORDS = ('刪線', '停駛', '廢線')
+
+
+def _take_via(parts):
+    if '經' in parts:
+        i = parts.index('經')
+        return parts[:i], (parts[i + 1] if i + 1 < len(parts) else None)
+    return parts, None
+
+
+def _span(parts):
+    """['起','訖'] 或 ['全線'] → (from, to)；其他回 None。"""
+    if len(parts) == 1 and parts[0] == '全線':
+        return '全線', None
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return None
+
+
+def parse_history(path):
+    """格式（# 開頭是註解；行尾 @時間 是選填的時間文字）：
+    == 1 標題 | English title @時間    （期；標題、時間可省）
+    (背景說明 | English)               （整行括號：這一期的背景說明）
+    紅線 獨居山 南薩伊                 （增線：線名或代號、起站、迄站；也可寫 獨居山-南薩伊）
+    橘線 全線
+    環狀線 怡屋 中途島 經 獨居山       （環線或支線指定經過的站）
+    刪線 紅線 起站 迄站                （停駛，之後留灰色痕跡；也可寫「停駛」「廢線」）
+    改線 中灰線→紅線 起站 迄站         （改歸類；箭頭也可寫 ->）
+    改線 紅線 舊起 舊迄 => 新起 新迄   （走向改變：舊區間停駛，新區間通車）"""
+    stages, errs = [], []
+    for n, raw in enumerate(open(path, encoding='utf-8').read().splitlines(), 1):
+        ln = raw.strip()
+        if not ln or ln.startswith('#'):
+            continue
+        m = re.match(r'^==\s*(\S+)\s*(.*)$', ln)
+        if m:
+            rest, _, tm = m.group(2).partition('@')
+            title, _, en = rest.partition('|')
+            stages.append(dict(n=m.group(1), title=title.strip() or None, title_en=en.strip() or None, time=tm.strip() or None, desc=None, desc_en=None, segs=[]))
+            continue
+        if not stages:
+            errs.append(f'第 {n} 行：第一個路段之前要先有「== 階段」行'); continue
+        m = re.match(r'^[（(](.*)[）)]$', ln)
+        if m:                                     # 整行括號 = 這一期的背景說明，「|」後面是英文
+            zh, _, en = m.group(1).partition('|')
+            stages[-1]['desc'] = re.sub(r'^\s*說明背景\s*[:：]\s*', '', zh).strip() or None
+            stages[-1]['desc_en'] = en.strip() or None
+            continue
+        ln = ln.split('#')[0]                     # 行尾 # 是註解
+        ln, _, tm = ln.partition('@')             # 行尾 @ 是時間文字（選填）
+        ln = re.sub(r'[（(][^（()）]*[）)]\s*$', '', ln.strip()).strip()   # 行尾括號也是註解
+        ln = re.sub(r'\s*(→|=>)\s*', r' \1 ', ln.replace('->', '→'))
+        parts = ln.replace('—', ' ').replace('–', ' ').replace('－', ' ').replace('-', ' ').split()
+        seg = None
+        if parts and parts[0] in REMOVE_WORDS:
+            body, via = _take_via(parts[1:])
+            sp = _span(body[1:]) if body else None
+            if sp:
+                seg = dict(type='remove', line=body[0], **{'from': sp[0], 'to': sp[1], 'via': via})
+        elif parts and parts[0] == '改線':
+            body = parts[1:]
+            if '=>' in body:                      # 走向改變：舊區間 => 新區間
+                i = body.index('=>')
+                left, via = _take_via(body[:i]); right, via2 = _take_via(body[i + 1:])
+                s1, s2 = (_span(left[1:]) if left else None), _span(right)
+                if s1 and s2 and s1[0] != '全線' and s2[0] != '全線':
+                    seg = dict(type='reroute', line=left[0], **{'from': s1[0], 'to': s1[1], 'via': via, 'from2': s2[0], 'to2': s2[1], 'via2': via2})
+            elif len(body) >= 4 and body[1] == '→':   # 改歸類：舊線→新線 起 訖
+                rest, via = _take_via(body[3:]); sp = _span(rest)
+                if sp and sp[0] != '全線':
+                    seg = dict(type='reclass', line=body[0], line2=body[2], **{'from': sp[0], 'to': sp[1], 'via': via})
+        else:
+            body, via = _take_via(parts)
+            sp = _span(body[1:]) if body else None
+            if sp:
+                seg = dict(line=body[0], **{'from': sp[0], 'to': sp[1], 'via': via})
+        if not seg:
+            errs.append(f'第 {n} 行看不懂：{raw!r}（格式：線名 起站 迄站；刪線、改線的寫法見 CLAUDE.md）'); continue
+        if tm.strip():
+            seg['time'] = tm.strip()
+        stages[-1]['segs'].append(seg)
+    return stages, errs
+
+
+def resolve_history(data, stages):
+    """把每個路段解析成站序，回傳 (history, 報告)。
+    兩輪：先解析改歸類／走向改變的「新區間」（它們一定在現有路網的線形上），並把舊線上現在已不存在的區間記成補充邊；
+    再解析其餘（增線、刪線、舊區間），這樣「後來被改線或刪掉的區間」當時的增線才對得上。
+    刪線／舊區間不在現有路網時，用站到站直線近似並列為提示（不擋）。事件的 type 缺省 = add。"""
+    rep, lines = [], data['lines']
+    names = set(data.get('stations', {}))
+    aug = defaultdict(dict)
+    done = {}                                         # (期index, 路段index) → 解析後的路段
+
+    def lab(st, row):
+        return f'第 {st["n"]} 期 {row["line"]} {row["from"]} {row.get("to") or ""}'.rstrip()
+
+    def add_aug(lid, chains, src):
+        for ch in chains:
+            for a, b in zip(ch, ch[1:]):
+                aug[lid].setdefault(_ekey(a, b), src)
+
+    for si, st in enumerate(stages):                  # 第一輪：新區間
+        for gi, row in enumerate(st['segs']):
+            ty = row.get('type', 'add')
+            if ty not in ('reclass', 'reroute'):
+                continue
+            old = find_line(lines, row['line'])
+            if not old:
+                rep.append(f'錯誤：{lab(st, row)}：找不到路線「{row["line"]}」'); continue
+            if ty == 'reclass':
+                new = find_line(lines, row['line2'])
+                if not new:
+                    rep.append(f'錯誤：{lab(st, row)}：找不到路線「{row["line2"]}」'); continue
+                chains, e, _ = resolve_seg(lines, dict(line=new['id'], **{'from': row['from'], 'to': row['to'], 'via': row.get('via')}))
+                if e:
+                    rep.append(f'錯誤：{lab(st, row)}（改歸 {new["label"]}）：{e}'); continue
+                add_aug(old['id'], chains, new['id'])
+                done[(si, gi)] = {**row, 'line': old['id'], 'line2': new['id'], 'chains': chains}
+            else:
+                chains2, e, _ = resolve_seg(lines, dict(line=old['id'], **{'from': row['from2'], 'to': row['to2'], 'via': row.get('via2')}))
+                if e:
+                    rep.append(f'錯誤：{lab(st, row)} => {row["from2"]} {row["to2"]}：{e}'); continue
+                done[(si, gi)] = {**row, 'line': old['id'], 'chains2': chains2}
+    # 第二輪：刪線、走向改變的舊區間（先做，它們留下的補充邊增線要用）；第三輪：增線
+    for adds, si, st, gi, row in [(a, si, st, gi, row) for a in (False, True) for si, st in enumerate(stages) for gi, row in enumerate(st['segs'])]:
+        if True:
+            ty = row.get('type', 'add')
+            if (ty == 'add') != adds or ty == 'reclass' or (ty == 'reroute' and (si, gi) not in done):
+                continue
+            l = find_line(lines, row['line'])
+            chains, e, note = resolve_seg(lines, row, aug)
+            if e and ty in ('remove', 'reroute') and l and row['from'] != '全線':
+                pts = [row['from']] + ([row['via']] if row.get('via') else []) + [row['to']]
+                if all(s in names for s in pts):      # 不在現有路網：站到站直線近似
+                    chains, note, e = [pts], dict(approx=True), None
+                    rep.append(f'提示：{lab(st, row)} 不在現有路網線形裡，動畫用站到站直線近似')
+            if e:
+                rep.append(f'錯誤：{lab(st, row)}：{e}'); continue
+            if ty == 'add' and note.get('approx'):
+                rep.append(f'提示：{lab(st, row)} 有區間只能用直線近似（線形對不上）')
+            if ty in ('remove', 'reroute'):
+                add_aug(l['id'], chains, note.get('geo'))
+            done[(si, gi)] = {**done.get((si, gi), {}), **row, 'line': l['id'], 'chains': chains, **note}
+    out = []
+    for si, st in enumerate(stages):
+        segs = [done[(si, gi)] for gi in range(len(st['segs'])) if (si, gi) in done]
+        out.append(dict(n=st['n'], title=st.get('title'), title_en=st.get('title_en'), time=st.get('time'), desc=st.get('desc'), desc_en=st.get('desc_en'), segs=segs))
+    return dict(stages=out), rep
+
+
+def augment_of(data):
+    """從已解析的 history 重建補充邊（check 用）。"""
+    aug = defaultdict(dict)
+    for st in data.get('history', {}).get('stages', []):
+        for sg in st['segs']:
+            ty = sg.get('type', 'add')
+            src = sg['line2'] if ty == 'reclass' else sg.get('geo') if ty in ('remove', 'reroute') else None
+            if src or ty in ('remove', 'reroute'):
+                for ch in sg['chains']:
+                    for a, b in zip(ch, ch[1:]):
+                        aug[sg['line']].setdefault(_ekey(a, b), src)
+    return aug
+
+
+def history_simulate(data):
+    """依期數逐一套用事件，回傳 dict(miss=最終沒通車的區間, dup=重複通車, extra=最終狀態有、現有路網沒有的區間, warn=改線／刪線問題)。
+    狀態 = 目前通車的 (路線, 區間) 集合；停駛的區間不算通車。"""
+    allE = set()
+    for l in data['lines']:
+        g = line_graph(l)
+        for a in g:
+            for b in g[a]:
+                allE.add((l['id'], *sorted((a, b))))
+    L = {l['id']: l for l in data['lines']}
+    act, dup, warn = set(), [], []
+    edges = lambda lid, chains: [(lid, *sorted((a, b))) for ch in chains for a, b in zip(ch, ch[1:])]
+    for st in data.get('history', {}).get('stages', []):
+        for sg in st['segs']:
+            ty, lid = sg.get('type', 'add'), sg['line']
+            tag = f'第 {st["n"]} 期 {L[lid]["label"] if lid in L else lid}'
+
+            def retire(es, what):
+                miss = [e for e in es if e not in act]
+                if miss:
+                    warn.append(f'{tag} {what}：{"、".join(f"{e[1]}–{e[2]}" for e in miss[:3])}{" 等" if len(miss) > 3 else ""} 當時沒有通車')
+                for e in es:
+                    act.discard(e)
+
+            def start(es):
+                for e in es:
+                    (dup.append((st['n'], e)) if e in act else act.add(e))
+            if ty == 'add':
+                start(edges(lid, sg['chains']))
+            elif ty == 'remove':
+                retire(edges(lid, sg['chains']), '刪線')
+            elif ty == 'reclass':
+                new = sg['line2']
+                if new == lid:
+                    warn.append(f'{tag} 改線：新舊線相同')
+                elif L.get(new, {}).get('system') != L.get(lid, {}).get('system'):
+                    warn.append(f'{tag} 改歸 {L[new]["label"]}：兩線屬於不同系統（{L[lid].get("system")}→{L[new].get("system")}），請確認')
+                retire(edges(lid, sg['chains']), f'改歸 {L[new]["label"] if new in L else new}')
+                start(edges(new, sg['chains']))
+            elif ty == 'reroute':
+                retire(edges(lid, sg['chains']), '改線（舊區間）')
+                start(edges(lid, sg['chains2']))
+    return dict(miss=sorted(allE - act), dup=dup, extra=sorted(act - allE), warn=warn)
+
+
+def history_coverage(data):
+    """回傳 (未涵蓋的區間, 重複通車的區間)。"""
+    r = history_simulate(data)
+    return r['miss'], r['dup']
 
 
 # ---------------------------------------------------------------- check
@@ -312,6 +616,53 @@ def check(data):
     missing_map = [l['id'] for l in data['lines'] if l['id'] not in {i for i, _ in data['map']['lines']}]
     if missing_map:
         todo.append(f'路網圖缺這些路線的線形：{missing_map}')
+    if data.get('history', {}).get('stages'):
+        L = {l['id']: l for l in data['lines']}
+        aug = augment_of(data)
+        for st in data['history']['stages']:
+            for sg in st['segs']:
+                ty = sg.get('type', 'add')
+                l = L.get(sg['line'])
+                if not l:
+                    err.append(f'通車順序第 {st["n"]} 期：路線 {sg["line"]} 已不存在'); continue
+                if ty == 'reclass' and sg['line2'] not in L:
+                    err.append(f'通車順序第 {st["n"]} 期：改歸的路線 {sg["line2"]} 已不存在'); continue
+                if ty == 'reclass':                        # 新區間在新線上；其餘可用補充邊（後來被改線／刪掉的區間）
+                    jobs = [(L[sg['line2']], sg['chains'], False)]
+                elif ty == 'reroute':
+                    jobs = [(l, sg['chains'], True), (l, sg['chains2'], False)]
+                else:
+                    jobs = [(l, sg['chains'], True)]
+                for jl, chains, use_aug in jobs:
+                    g = line_graph(jl)
+                    for (a, b) in (aug.get(jl['id'], {}) if use_aug else {}):
+                        g[a].append(b); g[b].append(a)
+                    for ch in chains:
+                        if any(b not in g.get(a, []) for a, b in zip(ch, ch[1:])):
+                            err.append(f'通車順序第 {st["n"]} 期：{jl["label"]} {ch[0]}→{ch[-1]} 的站序跟目前路線對不上，請重跑 history')
+        sim = history_simulate(data)
+        miss, dup = sim['miss'], sim['dup']
+        for w in sim['warn']:
+            todo.append(f'通車順序{w}')
+        if sim['extra']:
+            by = defaultdict(list)
+            for lid, a, b in sim['extra']:
+                by[lid].append(f'{a}–{b}')
+            for lid, es in by.items():
+                todo.append(f'通車順序最終狀態仍有現有路網沒有的區間（{L[lid]["label"]}）：{"、".join(es)}（缺刪線或改線？）')
+        if miss:
+            by = defaultdict(list)
+            for lid, a, b in miss:
+                by[lid].append(f'{a}–{b}')
+            for lid, es in by.items():
+                todo.append(f'通車順序沒有涵蓋 {L[lid]["label"]}：{"、".join(es)}')
+        dg = defaultdict(list)
+        for n, (lid, a, b) in dup:
+            dg[(n, lid)].append(f'{a}–{b}')
+        for (n, lid), es in dg.items():
+            todo.append(f'通車順序第 {n} 期有 {len(es)} 段之前已經通車：{L[lid]["label"]} {"、".join(es[:3])}{" 等" if len(es) > 3 else ""}')
+    else:
+        todo.append('還沒有通車順序（路網發展動畫）：python update_network.py history index.html 通車順序.txt')
     auto = [s for s, v in data['stations'].items() if v.get('auto')]
     return err, todo, auto, names
 
@@ -322,6 +673,7 @@ def main():
     p = sub.add_parser('check'); p.add_argument('html')
     p = sub.add_parser('extract'); p.add_argument('html'); p.add_argument('json')
     p = sub.add_parser('inject'); p.add_argument('json'); p.add_argument('html')
+    p = sub.add_parser('history'); p.add_argument('html'); p.add_argument('order'); p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('merge'); p.add_argument('html'); p.add_argument('--aarc', required=True); p.add_argument('--svg')
     p.add_argument('--date'); p.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -342,6 +694,18 @@ def main():
         print(f'已寫入 {a.html}')
         return
     html, data = read_html(a.html)
+    if a.cmd == 'history':
+        stages, perr = parse_history(a.order)
+        hist, rep = resolve_history(data, stages)
+        rep = perr + rep
+        nseg = sum(len(s['segs']) for s in hist['stages'])
+        print(f'== 通車順序 ==\n{len(hist["stages"])} 期、{nseg} 個路段', *rep, sep='\n- ')
+        if any(x.startswith('錯誤') or '看不懂' in x or '要先有' in x for x in rep):
+            print('\n有錯誤，未寫入。'); sys.exit(1)
+        data['history'] = hist
+        if not a.dry_run:
+            write_html(a.html, html, data)
+            print(f'\n已寫入 {a.html}')
     if a.cmd == 'merge':
         svg = parse_svg(a.svg) if a.svg else None
         data, rep = merge(data, parse_aarc(a.aarc), svg, a.date)
