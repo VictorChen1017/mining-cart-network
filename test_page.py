@@ -22,12 +22,19 @@ async def main():
                 ctx = await b.new_context(viewport={'width': w, 'height': h}, is_mobile=dev == 'mobile', has_touch=dev == 'mobile')
                 pg = await ctx.new_page(); errs = []
                 pg.on('pageerror', lambda e: errs.append(str(e)))
-                await pg.goto(url); await pg.evaluate(f"localStorage.setItem('lang','{lang}')")
-                for view in ['route', 'stations'] + [l['id'] for l in data['lines']]:
-                    await pg.goto(f'{url}#{view}'); await pg.wait_for_timeout(150)
-                    if view in ('route', 'stations') or view == data['lines'][0]['id']:
+                await pg.goto(url)
+                async def want_lang():                         # file:// 不保留 localStorage，用語言按鈕切換
+                    if (await pg.evaluate("document.documentElement.lang")).startswith('zh') != (lang == 'zh'):
+                        await pg.click('#lang')
+                for view in ['route', 'stations', 'history'] + [l['id'] for l in data['lines']]:
+                    await pg.goto(f'{url}#{view}'); await want_lang(); await pg.wait_for_timeout(150)
+                    if view in ('route', 'stations', 'history') or view == data['lines'][0]['id']:
                         await pg.screenshot(path=str(out / f'{dev}_{lang}_{view}.png'), full_page=True)
-                await pg.goto(f'{url}#route'); await pg.click('#from'); await pg.click('#shTabs button[data-k=m]')
+                if data.get('history', {}).get('stages'):          # 動畫：播放一下、跳到中間一期
+                    await pg.goto(f'{url}#history'); await want_lang(); await pg.click('#hPlay'); await pg.wait_for_timeout(1500)
+                    await pg.evaluate("(()=>{const r=document.getElementById('hRange');r.value=Math.ceil(r.max/2);r.dispatchEvent(new Event('input'))})()")
+                    await pg.wait_for_timeout(200); await pg.screenshot(path=str(out / f'{dev}_{lang}_history_mid.png'), full_page=True)
+                await pg.goto(f'{url}#route'); await want_lang(); await pg.click('#from'); await pg.click('#shTabs button[data-k=m]')
                 await pg.wait_for_timeout(300); await pg.screenshot(path=str(out / f'{dev}_{lang}_map.png'))
                 print(f'{dev:7} {lang}: {"OK" if not errs else errs}'); bad += len(errs)
                 await ctx.close()
