@@ -14,7 +14,7 @@ V = 8.0
 
 
 class Sim:
-    def __init__(self, pts, stations, mobs=(), noise=0.0, user=()):
+    def __init__(self, pts, stations, mobs=(), noise=0.0, user=(), carts=(), commands=True):
         self.pts = pts
         self.seg = [rr.dist3(a, b) for a, b in zip(pts, pts[1:])]
         self.cum = [0.0]
@@ -23,6 +23,9 @@ class Sim:
         self.L = self.cum[-1]
         self.st = stations            # [{s, kind, wait, button}]
         self.mobs = [dict(m) for m in mobs]
+        self.carts = [dict(c) for c in carts]   # 遺留的空礦車：s＝在軌道上的位置，side＝橫向偏移（旁邊的軌道）
+        self.commands = commands
+        self.killed = []
         self.t = 0.0
         self.s = stations[0]['s']
         self.mode, self.dwell, self.cur = 'dwell', 0.0, 0
@@ -72,7 +75,7 @@ class Sim:
             if st['kind'] == 'push' and self.fwd:
                 self.mode = 'run'             # 沒有按鈕、要往前推出去的站
             return
-        if self.mode == 'blocked' and self.fwd and all(m.get('gone') for m in self.mobs if abs(m['s'] - 1 - self.s) < 0.5):
+        if self.mode == 'blocked' and self.fwd and all(m.get('gone') for m in self.mobs + self.carts if abs(m['s'] - 1 - self.s) < 0.5):
             self.mode = 'run'
         if self.mode != 'run':
             return
@@ -80,6 +83,9 @@ class Sim:
         for m in self.mobs:
             if not m.get('gone') and self.s < m['s'] - 1 <= ns:
                 self.s = m['s'] - 1; self.mode = 'blocked'; return
+        for c in self.carts:
+            if not c.get('gone') and not c.get('side') and self.s < c['s'] - 1 <= ns:
+                self.s = c['s'] - 1; self.mode = 'blocked'; return
         for i, st in enumerate(self.st):
             if i > self.cur and self.s < st['s'] <= ns and st['kind'] != 'pass':
                 self.s, self.cur, self.mode, self.dwell = st['s'], i, 'dwell', 0.0
@@ -120,6 +126,17 @@ class Sim:
         p = self.pos(self.s)
         return [dict(type='entity.minecraft.' + m['type'], pos=self.pos(m['s']), uuid=m['type'])
                 for m in self.mobs if not m.get('gone') and rr.dist3(p, self.pos(m['s'])) <= r]
+    def cart_pos(self, c):
+        q = self.pos(c['s'])
+        return (q[0] + c.get('side', 0), q[1], q[2])   # 測試用的位置在沿 z 走的那段，往 x 偏就是旁邊的軌道
+    def empty_carts(self, r):
+        p = self.pos(self.s)
+        return [dict(uuid=c['uuid'], pos=self.cart_pos(c)) for c in self.carts
+                if not c.get('gone') and rr.dist3(p, self.cart_pos(c)) <= r]
+    def kill(self, uuid):
+        if self.commands:
+            for c in self.carts:
+                if c['uuid'] == uuid: c['gone'] = True; self.killed.append(uuid)
     def look_at(self, x, y, z): self.look = (x, y, z)
     def targeted_block(self):
         # 按鈕很薄：只有瞄到按鈕實際所在的位置才算指到（地上的按鈕在方塊底部，牆上 facing=north 的在南側）
@@ -132,6 +149,9 @@ class Sim:
                 return list(q), 'minecraft:stone_button'
         return None
     def targeted_entity(self):
+        for c in self.carts:
+            if not c.get('gone') and self.look and rr.dist3(self.look, self.cart_pos(c)) < 1.0:
+                return c['uuid']
         for m in self.mobs:
             if not m.get('gone') and self.look and rr.dist3(self.look, self.pos(m['s'])) < 1.0:
                 return m['type']
@@ -144,6 +164,10 @@ class Sim:
             if self.mode == 'dwell' and st['kind'] == 'button' and tb and list(tb[0]) == list(st['button']):
                 self.pulse_until = self.t + 1.0      # 只有訊號，車不會自己走
         else:
+            for c in self.carts:
+                if self.look and c['uuid'] == self.targeted_entity():
+                    c['hits'] = c.get('hits', 0) + 1
+                    if c['hits'] >= 5: c['gone'] = True      # 生存模式空手打 5 下才壞
             for m in self.mobs:
                 if self.look and m['type'] == self.targeted_entity() and m['type'] in ('cow', 'sheep'):
                     m['gone'] = True      # 被打一下就跑開
@@ -163,7 +187,7 @@ def make_track():
     return [tuple(float(c) for c in p) for p in pts]
 
 
-def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, allow_hit=True):
+def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, allow_hit=True, carts=(), commands=True):
     pts = make_track()
     sim0 = Sim(pts, [dict(s=0, kind='auto')])
     L = sim0.L
@@ -177,11 +201,12 @@ def run_case(name, stations_kind, mobs=(), noise=0.0, user=(), hand_empty=True, 
             if k == 'button_floor':
                 st['kind'], st['face'] = 'button', 'floor'
         stations.append(st)
-    sim = Sim(pts, stations, mobs, noise, user)
+    sim = Sim(pts, stations, mobs, noise, user, carts, commands)
+    run_case.sim = sim
     sim.hand_empty = hand_empty
     game = type('G', (), {})()
     for k in ('now', 'sleep', 'echo', 'log', 'find_cart', 'cart_state', 'blocks', 'look_at', 'targeted_block',
-              'targeted_entity', 'click', 'hold_forward', 'main_hand_empty', 'day_ticks', 'world_name'):
+              'targeted_entity', 'click', 'hold_forward', 'empty_carts', 'kill', 'main_hand_empty', 'day_ticks', 'world_name'):
         setattr(game, k, getattr(sim, k))
     game.mobs = sim.mobs_near
     names = [f'S{i}' for i in range(len(ss))]
@@ -235,6 +260,16 @@ def main():
     assert [ev.get('how') for ev in rec.events if ev['kind'] == 'depart'][0] == 'button'
     assert not any(ev['kind'] == 'pause' for ev in rec.events)
     assert sim_fwd_released(rec)
+    # 2c 前方有遺留的空礦車：用指令清掉；旁邊軌道上的、後面的都不動
+    carts = [dict(uuid='c-ahead', s=160), dict(uuid='c-side', s=300, side=4), dict(uuid='c-station', s=332)]
+    rec, e = run_case('前方空礦車（指令清除）', ['auto'] * 6, carts=carts); bad += e
+    sim = run_case.sim
+    assert set(sim.killed) == {'c-ahead', 'c-station'}, sim.killed
+    assert 'cleared_cart' in rec.legs[1]['flags'] and 'cleared_cart' in rec.legs[2]['flags']
+    assert not any(ev['kind'] == 'pause' for ev in rec.events)
+    # 2d 世界沒開指令：轉頭打到壞
+    rec, e = run_case('前方空礦車（沒開指令，用打的）', ['auto'] * 6, carts=[dict(uuid='c1', s=160)], commands=False); bad += e
+    assert any(ev['kind'] == 'clear_cart' and ev['how'] == 'hit' and ev['ok'] for ev in rec.events)
     # 3 牛擋路：打一下＋往前推，區間標記 animal
     rec, e = run_case('牛擋路', ['auto'] * 6, mobs=[dict(type='cow', s=160)]); bad += e
     assert rec.legs[1]['flags'] == ['animal'], rec.legs[1]['flags']

@@ -586,7 +586,7 @@ def history_coverage(data):
 
 
 # ---------------------------------------------------------------- 站距（遊戲內實測）
-FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
+FLAG_ZH = dict(cleared_cart='清掉前方空礦車', animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
 SKIP_FLAGS = {'jump': '有瞬移', 'reverse': '車曾往回走'}     # 距離會多算，預設不併入
 
 

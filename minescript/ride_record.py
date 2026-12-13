@@ -37,7 +37,11 @@ CFG = dict(
     mob_r=3.5,          # 停車時，這個範圍內的動物算擋路
     stall_tries=3,      # 擋路時最多處理幾輪
     remind=45.0,        # 暫停時多久提醒一次
+    cart_ahead=16.0,    # 前方這個距離內的空礦車會被清掉（格）
+    cart_side=2.0,      # 空礦車離行進路線的橫向距離在這以內才算擋路（格）
+    cart_scan=0.3,      # 行車中多久找一次前方的空礦車（秒）
 )
+PLAIN_CART = re.compile(r'(^|[.:])minecart$', re.I)   # 只清一般礦車，不動運輸礦車、漏斗礦車等
 EXPRESS = {'L03', 'L04'}   # 開南線、黃線：晚上跑快車，要白天量
 PUSHABLE = re.compile(r'(cow|sheep|pig|chicken|goat|rabbit|mooshroom|horse|donkey|mule|llama|camel|turtle|frog|armadillo)', re.I)
 IGNORE_ENT = re.compile(r'(minecart|player|item|experience|arrow|trident|painting|frame|armor_stand|marker|display|interaction|boat|raft|firework|snowball|egg|pearl|potion|lightning|bobber|leash)', re.I)
@@ -241,6 +245,25 @@ class MinescriptGame:
                 continue
             out.append(dict(type=t, pos=_vec(_get(e, 'position')), uuid=str(_get(e, 'uuid'))))
         return out
+
+    def empty_carts(self, r):
+        """附近沒人坐的一般礦車（不含自己坐的那台）。"""
+        out = []
+        for e in self.m.entities(type='.*minecart.*', max_distance=r):
+            u = str(_get(e, 'uuid'))
+            if u == self.cart or not PLAIN_CART.search(str(_get(e, 'type') or '')):
+                continue
+            if _get(e, 'passengers'):
+                continue
+            out.append(dict(uuid=u, pos=_vec(_get(e, 'position'))))
+        return out
+
+    def kill(self, uuid):
+        """用指令移除指定的那一台礦車（用 uuid，不會動到別的東西）。世界沒開指令時會失敗，改用打的。"""
+        try:
+            self.m.execute(f'kill {uuid}')
+        except Exception:
+            pass
 
     def look_at(self, x, y, z): self.m.player_look_at(x, y, z)
 
@@ -455,6 +478,42 @@ class Recorder:
             self.ev('button_miss', p, button=list(q))
         return False
 
+    def clear_carts(self, p):
+        """前方軌道上有遺留的空礦車就清掉：先用 /kill 指定那一台，不行就轉頭打到它壞掉。
+        只清行進方向前方、在路線上的；自己坐的車、有人坐的車、運輸礦車都不動。距離照算。"""
+        h = self.heading()
+        if not h:
+            return False
+        r = self.c['cart_ahead']
+        found = False
+        for c in self.g.empty_carts(r + 2):
+            v = [c['pos'][k] - p[k] for k in range(3)]
+            ahead = v[0] * h[0] + v[2] * h[1]
+            side = abs(v[0] * h[1] - v[2] * h[0])
+            if not (0.3 < ahead <= r and side <= self.c['cart_side'] and abs(v[1]) <= 4):
+                continue
+            found = True
+            self.g.kill(c['uuid'])
+            self.g.sleep(0.25)
+            gone = not any(x['uuid'] == c['uuid'] for x in self.g.empty_carts(r + 4))
+            how = 'kill'
+            if not gone:                       # 沒開指令：轉頭打
+                how = 'hit'
+                for _ in range(8):
+                    left = [x for x in self.g.empty_carts(r + 4) if x['uuid'] == c['uuid']]
+                    if not left:
+                        gone = True; break
+                    q = left[0]['pos']
+                    self.g.look_at(q[0], q[1] + 0.3, q[2])
+                    self.g.sleep(0.1)
+                    if self.g.targeted_entity() == c['uuid']:
+                        self.g.click(use=False)
+                    self.g.sleep(0.15)
+            self.flags.add('cleared_cart')
+            self.ev('clear_cart', p, cart=blk(c['pos']), how=how, ok=gone)
+            self.say(f'前方 {round(ahead)} 格有空礦車，{"已清掉" if gone else "清不掉，請手動拆掉"}。')
+        return found
+
     def drive(self, p, secs):
         """轉向行進方向、按住 W，車一動就再多推一下讓它衝出去。回傳車有沒有動。"""
         h = self.heading()
@@ -510,6 +569,7 @@ class Recorder:
     def depart(self, p):
         """停在車站：等自動發車；不動就按按鈕，按完馬上轉回行進方向按住 W（按鈕訊號很短，
         等一下才推就來不及）；還不動就往行進方向推車；再不動就等人手動發車。"""
+        self.clear_carts(p)
         if self.wait(self.c['auto_wait'], until_move_from=p):
             self.departed(p, 'auto')
             return
@@ -547,6 +607,8 @@ class Recorder:
     def stall(self, p):
         """站間停車：多半是動物擋路。推開動物、往前推車；不行就等人處理。"""
         for k in range(self.c['stall_tries']):
+            if self.clear_carts(p) and self.wait(1.0, until_move_from=p):
+                return
             mobs = self.g.mobs(self.c['mob_r'])
             if mobs:
                 self.flags.add('animal')
@@ -587,10 +649,14 @@ class Recorder:
         self.say(f'開始量 {self.line["label"]}：{self.route[0]} → {self.route[-1]}，共 {len(self.route) - 1} 個區間。')
         self.save()
         self.depart(p)
+        next_scan = 0.0
         while not self.done:
             self.g.sleep(self.c['poll'])
             p = self.sample()
             self.track_heading(p)
+            if self.g.now() >= next_scan:
+                self.clear_carts(p)
+                next_scan = self.g.now() + self.c['cart_scan']
             if not self.stopped():
                 continue
             leg = self.total - self.leg_start
@@ -609,7 +675,7 @@ class Recorder:
         return True
 
 
-FLAG_ZH = dict(animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
+FLAG_ZH = dict(cleared_cart='清掉前方空礦車', animal='有動物擋路', stuck='中途卡住', manual_depart='手動發車', jump='有瞬移', reverse='曾往回走')
 
 
 def main(argv):
