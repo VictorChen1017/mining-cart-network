@@ -114,7 +114,7 @@ python update_network.py history index.html 通車順序.txt          # 加 --dr
 
 - 解析後的站序存在資料的 `history.stages`。`check` 會列出沒有涵蓋的區間和重複通車的區間。
 - 動畫在網頁的「路網發展」分頁（`#history`）。它沿 AARC 線形取樣、依進度截斷折線，線寬用 `vector-effect: non-scaling-stroke`，縮放時維持固定像素粗細。
-- **改線與刪線**（`feature/history-reroute`）：順序表除了增線，還能寫刪線、改歸類、走向改變，語法見下方「改線紀錄」。
+- **改線與刪線**（原 `feature/history-reroute`，已合併）：順序表除了增線，還能寫刪線、改歸類、走向改變，語法見下方「改線紀錄」。
 - **狀態模型**：區間「現在屬哪條線／是否停駛」，不是「是否通車」。停駛的區間不算通車，站不算「已通車」，轉乘站判斷也依當時歸屬計算。
 - **線條樣式**在 `H_STYLES` 登錄，目前有「平面」（預設）和「半透明」（本期路段加光暈、淺色線加描邊）。要新增樣式，就在 `H_STYLES` 加一項 `{zh, en, draw}`，選單會自動出現。
 - **播放方式**：「逐條通車」照順序表的先後一條一條蓋，每條長線 1.1 秒、停 0.5 秒（`H_GROW`、`H_PAUSE`）；「同期同時」整期一起長出來。使用者選過的樣式、播放方式、站名和圖例開關會記在 localStorage。
@@ -235,9 +235,9 @@ python test_page.py index.html test_shots
 
 ## 待使用者決定（決定後就把該項刪掉，並記進 DEVLOG）
 
-- [ ] **路網發展動畫**：branch `feature/history-animation` 已填入 10 期通車順序，等 Muse 做手機驗收、使用者驗收，通過後合併進 `main`。
+- [ ] **路網發展動畫**：2026-12-13 已合併進 `main`（含改線機制，11 期）。`feature/history-animation` 已刪除，歷史保留在 tag `archive/history-animation`。等 Muse 同步到 Space 做手機驗收、使用者驗收。
   - 已定案：網站第四個分頁；可以分段通車；期名自動顯示「第 N 期路網」；台北捷運式站點；圖例和說明放在空白角落
-  - 匯出影片：已做（見下方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
+  - 匯出影片：已做（見上方「匯出影片」），等真機驗收：iPhone Safari、Android Chrome、桌機 Edge
 - [ ] **完整改線紀錄**：使用者稍後提供。到時把第 8、9、10 期等依實際改線改寫（例如阿卡林格勒–花之塔目前第 9 期寫紅線，實際是第 8 期中灰線、第 10 期改歸紅線）。branch `feature/history-reroute` 的機制尚未實測（見 DEVLOG）。
 - [ ] 黃線、開南線的快車停靠站（緩急分離）
 - [ ] JourneyMap 區間距離（存到 `dist`）
