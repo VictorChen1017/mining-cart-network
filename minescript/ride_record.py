@@ -159,6 +159,10 @@ def aim_points(q, t):
     return pts
 
 
+def _vec(v):
+    return tuple(float(x) for x in v)
+
+
 def _get(o, k):
     if o is None:
         return None
@@ -183,11 +187,11 @@ class MinescriptGame:
 
     def find_cart(self):
         """回傳玩家坐著的礦車 uuid；沒坐車回傳 None。"""
-        self.me = uid = _get(self.m.player(), 'uuid')
+        self.me = uid = str(_get(self.m.player(), 'uuid'))
         for e in self.m.entities(type='.*minecart.*', max_distance=4, sort='nearest'):
-            ps = _get(e, 'passengers') or []
+            ps = [str(x) for x in (_get(e, 'passengers') or [])]
             if uid and uid in ps:
-                self.cart = _get(e, 'uuid'); return self.cart
+                self.cart = str(_get(e, 'uuid')); return self.cart
         return None
 
     def cart_state(self):
@@ -196,18 +200,15 @@ class MinescriptGame:
         if not es:
             return None, False
         e = es[0]
-        return tuple(_get(e, 'position')), self.me in (_get(e, 'passengers') or [])
-
-    def blocks(self, pts):
-        return self.m.getblocklist([list(p) for p in pts])
+        return _vec(_get(e, 'position')), self.me in [str(x) for x in (_get(e, 'passengers') or [])]
 
     def mobs(self, r):
         out = []
         for e in self.m.entities(max_distance=r, sort='nearest'):
-            t = _get(e, 'type') or ''
+            t = str(_get(e, 'type') or '')
             if IGNORE_ENT.search(t):
                 continue
-            out.append(dict(type=t, pos=tuple(_get(e, 'position')), uuid=_get(e, 'uuid')))
+            out.append(dict(type=t, pos=_vec(_get(e, 'position')), uuid=str(_get(e, 'uuid'))))
         return out
 
     def look_at(self, x, y, z): self.m.player_look_at(x, y, z)
@@ -217,12 +218,12 @@ class MinescriptGame:
         if t is None:
             return None
         if isinstance(t, (list, tuple)) and not hasattr(t, 'position'):
-            return list(t[0]), t[3]
-        return list(_get(t, 'position')), _get(t, 'type')
+            return [int(v) for v in t[0]], str(t[3])
+        return [int(v) for v in _get(t, 'position')], str(_get(t, 'type'))
 
     def targeted_entity(self):
         e = self.m.player_get_targeted_entity(6)
-        return _get(e, 'uuid') if e else None
+        return str(_get(e, 'uuid')) if e else None
 
     def click(self, use=True):
         f = self.m.player_press_use if use else self.m.player_press_attack
@@ -235,14 +236,21 @@ class MinescriptGame:
         h = self.m.player_hand_items()
         mh = _get(h, 'main_hand') if not isinstance(h, list) else (h[0] if h else None)
         it = _get(mh, 'item')
-        return not it or 'air' in it
+        return not it or 'air' in str(it)
 
     def day_ticks(self):
-        return _get(self.m.world_info(), 'day_ticks')
+        v = _get(self.m.world_info(), 'day_ticks')
+        return int(v) if v is not None else None
 
     def world_name(self):
-        try: return _get(self.m.world_info(), 'name')
-        except Exception: return None
+        try:
+            v = _get(self.m.world_info(), 'name')
+            return str(v) if v is not None else None
+        except Exception:
+            return None
+
+    def blocks(self, pts):
+        return [str(t) if t is not None else '' for t in self.m.getblocklist([list(p) for p in pts])]
 
 
 # ------------------------------------------------------------------ 記錄器（純邏輯）
@@ -281,7 +289,8 @@ class Recorder:
                    complete=self.done, world=getattr(self, 'world', None),
                    legs=self.legs, stops=self.stops, events=self.events)
         tmp = self.base + '.json.tmp'
-        json.dump(out, open(tmp, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(out, f, ensure_ascii=False, indent=1, default=str)   # 遊戲回傳的特殊型別一律轉字串，不讓存檔中斷
         os.replace(tmp, self.base + '.json')
         with open(self.base + '.csv', 'w', newline='', encoding='utf-8-sig') as f:
             w = csv.writer(f)
@@ -558,6 +567,15 @@ def main(argv):
         say('找不到礦車了（車被拆掉或離太遠），已存下量好的區間。')
     except KeyboardInterrupt:
         rec.ev('abort', rec.last, why='stopped'); rec.save()
+    except Exception as e:
+        import traceback
+        say(f'腳本出錯停下來了：{type(e).__name__}: {e}')
+        game.log(traceback.format_exc())
+        try:
+            rec.ev('abort', rec.last, why=f'{type(e).__name__}: {e}'); rec.save()
+            say('量好的區間已存檔。請把這段錯誤訊息傳給我。')
+        except Exception as e2:
+            say(f'存檔也失敗：{type(e2).__name__}: {e2}')
     finally:
         try:
             game.m.player_press_forward(False); game.m.player_press_use(False); game.m.player_press_attack(False)
