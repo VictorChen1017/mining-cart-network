@@ -1923,7 +1923,8 @@ const P_TXT = {
   zh: {for: '往', loop: '環狀', prev: '上一站', next: '下一站', then: '再下站', now: '本站', term: '終點站', xfer: '轉乘', walk: '站外', cw: '順時針', ccw: '逆時針'},
   en: {for: 'For', loop: 'Loop', prev: 'Prev', next: 'Next', then: 'Then', now: 'Now', term: 'Terminal', xfer: 'Transfer', walk: 'walk', cw: 'Clockwise', ccw: 'Counter-clockwise'}
 };
-const P_COLS = 260, P_ROWS = 40;
+const P_COLS = 260, P_ROWS = 40;                               // 版面座標（點）；實際點數 = 版面 × pK，依顯示寬度加密
+let pK = 1;
 const pNm = (s, lg) => lg === 'en' ? (D.stations[s]?.en || s) : s;
 const pLn = (id, lg) => lg === 'en' ? L[id].label_en : L[id].label;
 const pTy = (t, lg) => lg === 'en' ? (P_TYPES[t] || t) : t;
@@ -1977,7 +1978,7 @@ function pPut(o, t, x, y, size, min, w, color, align = 'left', now = 0) {   // �
 }
 function pLedFrame(o, S, lg, page, now) {
   const T = P_TXT[lg], l = L[S.sv.line], lc = pLed(l.color), zh = lg === 'zh';
-  o.fillStyle = '#000'; o.fillRect(0, 0, P_COLS, P_ROWS); o.textBaseline = 'top';
+  o.setTransform(pK, 0, 0, pK, 0, 0); o.fillStyle = '#000'; o.fillRect(0, 0, P_COLS, P_ROWS); o.textBaseline = 'top';
   let mv = false;
   o.fillStyle = pc(lc); o.fillRect(0, 0, 2, P_ROWS);
   const head = S.ring ? T.loop : T.for;
@@ -1988,8 +1989,9 @@ function pLedFrame(o, S, lg, page, now) {
     mv |= pPut(o, pTy(S.sv.type, lg), 4, 22, 14, 10, 28, P_C.type, 'left', now);
     mv |= pPut(o, pLn(l.id, lg), 34, 23, 12, 9, 32, lc, 'left', now);
   } else {
-    mv |= pPut(o, head, 4, 3, 10, 10, 20, P_C.label);
-    mv |= pPut(o, pDest(S.sv, lg), 4 + pMeas(head, 10) + 3, 2, 12, 9, 58 - pMeas(head, 10), P_C.dest, 'left', now);
+    const dst = pDest(S.sv, lg), hw = pMeas(head, 10) + 3;            // 英文放不下「For／Loop」加站名時，只留站名
+    if (hw + pMeas(dst, 9) <= 62) { pPut(o, head, 4, 3, 10, 10, hw, P_C.label); mv |= pPut(o, dst, 4 + hw, 2, 12, 9, 62 - hw, P_C.dest, 'left', now); }
+    else mv |= pPut(o, dst, 4, 2, 12, 9, 62, P_C.dest, 'left', now);
     mv |= pPut(o, pTy(S.sv.type, lg), 4, 15, 11, 9, 62, P_C.type, 'left', now);
     mv |= pPut(o, pLn(l.id, lg), 4, 28, 10, 9, 62, lc, 'left', now);
   }
@@ -2020,25 +2022,28 @@ function pLedFrame(o, S, lg, page, now) {
   });
   return mv;
 }
-const pOff = document.createElement('canvas'); pOff.width = P_COLS; pOff.height = P_ROWS;
-const pOffM = document.createElement('canvas'); pOffM.width = P_COLS; pOffM.height = P_ROWS;
+const pOff = document.createElement('canvas'), pOffM = document.createElement('canvas');
 let pBase = null, pBaseKey = '';
 function pLedDraw(S, lg, page, now) {
-  const cv = document.getElementById('pLed'), o = pOff.getContext('2d', {willReadFrequently: true});
-  const mv = pLedFrame(o, S, lg, page, now), d = o.getImageData(0, 0, P_COLS, P_ROWS).data;
+  const cv = document.getElementById('pLed'), cssW = cv.parentElement.clientWidth;
+  pK = Math.min(2, Math.max(1, Math.floor(cssW / 640 * 4) / 4));   // 每顆點約 2.5 px 以上才加密：寬螢幕最多 2 倍，手機維持 260×40
+  const C = Math.round(P_COLS * pK), R = Math.round(P_ROWS * pK);
+  if (pOff.width !== C) { pOff.width = pOffM.width = C; pOff.height = pOffM.height = R; }
+  const o = pOff.getContext('2d', {willReadFrequently: true});
+  const mv = pLedFrame(o, S, lg, page, now), d = o.getImageData(0, 0, C, R).data;
   const om = pOffM.getContext('2d', {willReadFrequently: true}); pMask = true; pLedFrame(om, S, lg, page, now); pMask = false;
-  const dm = om.getImageData(0, 0, P_COLS, P_ROWS).data;
-  const cssW = cv.parentElement.clientWidth, P = cssW / P_COLS, cssH = Math.round(P_ROWS * P), dpr = devicePixelRatio || 1, r = P * 0.36;
-  const key = `${cssW}x${dpr}`;
+  const dm = om.getImageData(0, 0, C, R).data;
+  const P = cssW / C, cssH = Math.round(R * P), dpr = devicePixelRatio || 1, r = P * 0.36;
+  const key = `${cssW}x${dpr}x${C}`;
   if (key !== pBaseKey) {                                        // 熄滅的點只畫一次
     pBaseKey = key; cv.style.height = cssH + 'px'; cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
     pBase = document.createElement('canvas'); pBase.width = cv.width; pBase.height = cv.height;
     const b = pBase.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0); b.fillStyle = '#050505'; b.fillRect(0, 0, cssW, cssH); b.fillStyle = '#1b1e23';
-    for (let y = 0; y < P_ROWS; y++) for (let x = 0; x < P_COLS; x++) { b.beginPath(); b.arc(x * P + P / 2, y * P + P / 2, r, 0, 7); b.fill(); }
+    for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) { b.beginPath(); b.arc(x * P + P / 2, y * P + P / 2, r, 0, 7); b.fill(); }
   }
   const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(pBase, 0, 0); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (let y = 0; y < P_ROWS; y++) for (let x = 0; x < P_COLS; x++) {
-    const q = (y * P_COLS + x) * 4, m = Math.max(d[q], d[q + 1], d[q + 2]);
+  for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) {
+    const q = (y * C + x) * 4, m = Math.max(d[q], d[q + 1], d[q + 2]);
     if (dm[q] < 96 || m < 8) continue;                           // 筆畫蓋住超過約 4 成才亮
     const k = 255 / m; c.fillStyle = `rgb(${d[q] * k | 0},${d[q + 1] * k | 0},${d[q + 2] * k | 0})`;
     c.beginPath(); c.arc(x * P + P / 2, y * P + P / 2, r, 0, 7); c.fill();
