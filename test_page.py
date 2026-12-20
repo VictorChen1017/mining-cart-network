@@ -34,6 +34,15 @@ async def main():
                     await pg.goto(f'{url}#history'); await want_lang(); await pg.click('#hPlay'); await pg.wait_for_timeout(1500)
                     await pg.evaluate("(()=>{const r=document.getElementById('hRange');r.value=Math.ceil(r.max/2);r.dispatchEvent(new Event('input'))})()")
                     await pg.wait_for_timeout(200); await pg.screenshot(path=str(out / f'{dev}_{lang}_history_mid.png'), full_page=True)
+                await pg.goto(f'{url}#pids'); await want_lang(); await pg.wait_for_timeout(200)   # PIDS：每條線、兩種風格各走幾步
+                for lid in [l['id'] for l in data['lines']]:
+                    await pg.select_option('#pLine', lid)
+                    for st in ('led', 'lcd'):
+                        await pg.click(f'#pStyle button[data-v="{st}"]')
+                        for _ in range(3):
+                            if await pg.is_enabled('#pFwd'): await pg.click('#pFwd')
+                await pg.select_option('#pLine', data['lines'][0]['id']); await pg.click('#pStyle button[data-v="led"]')
+                await pg.screenshot(path=str(out / f'{dev}_{lang}_pids.png'), full_page=True)
                 await pg.goto(f'{url}#route'); await want_lang(); await pg.click('#from'); await pg.click('#shTabs button[data-k=m]')
                 await pg.wait_for_timeout(300); await pg.screenshot(path=str(out / f'{dev}_{lang}_map.png'))
                 print(f'{dev:7} {lang}: {"OK" if not errs else errs}'); bad += len(errs)

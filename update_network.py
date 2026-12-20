@@ -663,8 +663,124 @@ def check(data):
             todo.append(f'通車順序第 {n} 期有 {len(es)} 段之前已經通車：{L[lid]["label"]} {"、".join(es[:3])}{" 等" if len(es) > 3 else ""}')
     else:
         todo.append('還沒有通車順序（路網發展動畫）：python update_network.py history index.html 通車順序.txt')
+    todo += services_check(data)
+    if not (data.get('services') or {}).get('list'):
+        todo.append('還沒有營運表（PIDS）：網頁會自動產生每條線兩個方向的普通車。要加區間車、快車：python update_network.py service index.html 營運表.txt')
     auto = [s for s, v in data['stations'].items() if v.get('auto')]
     return err, todo, auto, names
+
+
+# ---------- 營運表（PIDS 用）----------
+SVC_TYPES = {'普通': 'Local', '快車': 'Express', '區間': 'Short-turn', '直達': 'Non-stop', '急行': 'Rapid'}
+
+
+def parse_services(path):
+    """營運表.txt → (types, rows, 錯誤)。
+    一行一種運行：線名 車種 起站 迄站 [經 某站] [停 站…｜通過 站…]；# 後面是註解。
+    車種英文名：車種 快車 Express（同一行）。環線繞一圈：起站＝迄站，用「經 某站」決定方向。"""
+    types, rows, err = dict(SVC_TYPES), [], []
+    for n, raw in enumerate(open(path, encoding='utf-8'), 1):
+        line = raw.split('#', 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if parts[0] == '車種':
+            if len(parts) < 3:
+                err.append(f'第 {n} 行看不懂：{raw.strip()}（格式：車種 中文名 English name）')
+            else:
+                types[parts[1]] = ' '.join(parts[2:])
+            continue
+        if len(parts) < 4:
+            err.append(f'第 {n} 行看不懂：{raw.strip()}（格式：線名 車種 起站 迄站）')
+            continue
+        row = {'n': n, 'line': parts[0], 'type': parts[1], 'from': parts[2], 'to': parts[3], 'via': None, 'stop': None, 'pass': None}
+        rest, key = parts[4:], None
+        for w in rest:
+            if w in ('經', '停', '通過'):
+                key = w
+                if w == '停': row['stop'] = []
+                if w == '通過': row['pass'] = []
+            elif key == '經' and row['via'] is None:
+                row['via'] = w
+            elif key == '停':
+                row['stop'].append(w)
+            elif key == '通過':
+                row['pass'].append(w)
+            else:
+                err.append(f'第 {n} 行多了看不懂的字：{w}')
+        rows.append(row)
+    return types, rows, err
+
+
+def svc_path(line, a, b, via=None):
+    """路線內 a→b 的站序。環線起訖相同就繞一圈，方向是「經」那站先到的那邊；經某站時走 a→經→b。"""
+    if line['loop'] and a == b:
+        st = line['stations']
+        if a not in st:
+            return None
+        i = st.index(a); ring = st[i:] + st[:i]
+        fwd, back = ring + [a], [a] + ring[1:][::-1] + [a]
+        if via and via in st:
+            return fwd if fwd.index(via) <= back.index(via) else back
+        return fwd
+    g = line_graph(line)
+    if a not in g or b not in g:
+        return None
+    if via:
+        p1, p2 = line_path(g, a, via), line_path(g, via, b)
+        return p1 + p2[1:] if p1 and p2 else None
+    return line_path(g, a, b)
+
+
+def resolve_services(data, types, rows):
+    out, rep = [], []
+    names = {}
+    for r in rows:
+        l = find_line(data['lines'], r['line'])
+        if not l:
+            rep.append(f'錯誤：第 {r["n"]} 行找不到路線「{r["line"]}」'); continue
+        path = svc_path(l, r['from'], r['to'], r['via'])
+        if not path:
+            rep.append(f'錯誤：第 {r["n"]} 行 {l["label"]} 上找不到 {r["from"]}→{r["to"]}' + (f'（經 {r["via"]}）' if r['via'] else '')); continue
+        item = {'line': l['id'], 'type': r['type'], 'path': path}
+        if r['stop'] is not None:
+            bad = [x for x in r['stop'] if x not in path]
+            if bad:
+                rep.append(f'錯誤：第 {r["n"]} 行的停靠站不在這段路上：{"、".join(bad)}'); continue
+            keep = set(r['stop']) | {path[0], path[-1]}
+            item['stops'] = [x for x in dict.fromkeys(path) if x in keep]
+        elif r['pass'] is not None:
+            bad = [x for x in r['pass'] if x not in path]
+            if bad:
+                rep.append(f'錯誤：第 {r["n"]} 行的通過站不在這段路上：{"、".join(bad)}'); continue
+            skip = set(r['pass']) - {path[0], path[-1]}
+            item['stops'] = [x for x in dict.fromkeys(path) if x not in skip]
+        if r['type'] not in types:
+            rep.append(f'提示：第 {r["n"]} 行的車種「{r["type"]}」沒有英文名，英文畫面會直接顯示中文。可以加一行：車種 {r["type"]} English name')
+        k = (l['id'], r['type'], tuple(path))
+        if k in names:
+            rep.append(f'提示：第 {r["n"]} 行和第 {names[k]} 行重複')
+        names[k] = r['n']
+        out.append(item)
+    used = {r['type'] for r in rows}
+    svc = {'types': {k: v for k, v in types.items() if k in used or k in SVC_TYPES}, 'list': out}
+    lines_with = {x['line'] for x in out}
+    rep.append(f'{len(out)} 種運行，涵蓋 {len(lines_with)} 條線；其他 {len(data["lines"]) - len(lines_with)} 條線由網頁自動產生兩個方向的普通車')
+    return svc, rep
+
+
+def services_check(data):
+    """路網更新後，營運表的站序是否還對得上。"""
+    bad = []
+    L = {l['id']: l for l in data['lines']}
+    for x in (data.get('services') or {}).get('list', []):
+        l = L.get(x['line'])
+        if not l:
+            bad.append(f'營運表有路線 {x["line"]} 已不存在'); continue
+        g = line_graph(l)
+        if any(b not in g.get(a, []) for a, b in zip(x['path'], x['path'][1:])):
+            bad.append(f'營運表 {l["label"]} {x["type"]} {x["path"][0]}→{x["path"][-1]} 的站序和現在的路線對不上，請重跑 service')
+    return bad
 
 
 def main():
@@ -674,6 +790,7 @@ def main():
     p = sub.add_parser('extract'); p.add_argument('html'); p.add_argument('json')
     p = sub.add_parser('inject'); p.add_argument('json'); p.add_argument('html')
     p = sub.add_parser('history'); p.add_argument('html'); p.add_argument('order'); p.add_argument('--dry-run', action='store_true')
+    p = sub.add_parser('service'); p.add_argument('html'); p.add_argument('table'); p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('merge'); p.add_argument('html'); p.add_argument('--aarc', required=True); p.add_argument('--svg')
     p.add_argument('--date'); p.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -703,6 +820,17 @@ def main():
         if any(x.startswith('錯誤') or '看不懂' in x or '要先有' in x for x in rep):
             print('\n有錯誤，未寫入。'); sys.exit(1)
         data['history'] = hist
+        if not a.dry_run:
+            write_html(a.html, html, data)
+            print(f'\n已寫入 {a.html}')
+    if a.cmd == 'service':
+        types, rows, perr = parse_services(a.table)
+        svc, rep = resolve_services(data, types, rows)
+        rep = [f'錯誤：{x}' for x in perr] + rep
+        print('== 營運表 ==', *rep, sep='\n- ')
+        if any(x.startswith('錯誤') for x in rep):
+            print('\n有錯誤，未寫入。'); sys.exit(1)
+        data['services'] = svc
         if not a.dry_run:
             write_html(a.html, html, data)
             print(f'\n已寫入 {a.html}')

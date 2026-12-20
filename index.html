@@ -42,7 +42,7 @@ nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
 <header><div class="wrap">
   <div><h1 data-t="title">礦車實驗 路網</h1><p id="stats"></p></div>
   <button type="button" id="lang" aria-label="Switch language">EN</button>
-  <nav><a href="#route" data-t="navRoute">轉乘查詢</a><a href="#lines" data-t="navLines">路線圖</a><a href="#stations" data-t="navStations">車站索引</a><a href="#history" data-t="navHistory">路網發展</a></nav>
+  <nav><a href="#route" data-t="navRoute">轉乘查詢</a><a href="#lines" data-t="navLines">路線圖</a><a href="#stations" data-t="navStations">車站索引</a><a href="#history" data-t="navHistory">路網發展</a><a href="#pids" data-t="navPids">PIDS</a></nav>
 </div></header>
 
 <style>
@@ -277,6 +277,55 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
     <aside class="hpanel" id="hPanel" aria-live="polite"></aside>
   </div>
 </section>
+<style>
+#pids .pctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:14px}
+#pids .pctl select{min-height:44px;max-width:100%}
+#pScreen{background:#111;border:6px solid #2a2d33;border-radius:10px;padding:6px;margin-bottom:10px}
+#pLed{display:block;width:100%;border-radius:4px}
+#pWhere{font-size:15px;color:var(--ink);margin:0 8px}
+#pNote{font-size:13px;color:var(--mute);margin:10px 0 0;min-height:1em}
+.pl{display:flex;background:#0b1a33;border-radius:4px;overflow:hidden;min-height:132px;color:#fff;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}
+.pl small{font-size:12px;color:#9fb3c8;display:block;line-height:1.3}
+.pl-l{background:#000;width:178px;flex:none;padding:10px 12px;display:flex;flex-direction:column;gap:5px;justify-content:center;min-width:0}
+.pl-l>b{font-size:22px;font-weight:700;white-space:nowrap;overflow:hidden;line-height:1.2}
+.pl-ln{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;overflow:hidden}
+.pl i{font-style:normal;border-radius:3px;padding:0 5px;font-weight:700;font-size:12px}
+.pl-ty{align-self:flex-start;border:1.5px solid var(--c);color:var(--c);border-radius:3px;padding:0 8px;font-size:13px;font-weight:700;white-space:nowrap}
+.pl-r{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 12px;min-width:0}
+.pl-b{flex:1 1 0;min-width:0;text-align:center}
+.pl-b.big{flex:1.5 1 0}
+.pl-b b{display:block;font-size:19px;color:#c7d3e0;white-space:nowrap;overflow:hidden}
+.pl-b.big b{font-size:34px;color:#fff}
+.pl-b span{display:block;font-size:12px;color:#9fb3c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-ar{flex:none;width:30px;height:30px;border-radius:50%;background:#1e90ff;color:#fff!important;display:grid;place-items:center;padding:0!important;font-size:15px!important}
+.pl-ar.off{visibility:hidden}
+.pl-x{flex:1;padding:12px 16px;display:flex;flex-direction:column;justify-content:center;gap:8px}
+.pl-x div{display:flex;flex-wrap:wrap;gap:8px 14px}
+.pl-x span{display:inline-flex;align-items:center;gap:5px;font-size:15px}
+.pl-x em{font-style:normal;font-size:11px;color:#9fb3c8;border:1px solid #9fb3c8;border-radius:3px;padding:0 4px}
+@media(max-width:640px){.pl{min-height:110px}.pl-l{width:112px;padding:8px}.pl-l>b{font-size:17px}.pl-r{gap:4px;padding:6px}.pl-b b{font-size:14px}.pl-b.big b{font-size:22px}.pl-ar{width:20px;height:20px;font-size:11px!important}.pl-b span{display:none}#pScreen{border-width:4px;padding:3px}}
+</style>
+<section id="pids">
+  <h2 data-t="pidsH">PIDS 車廂到站顯示</h2>
+  <p class="sub" data-t="pidsSub">模擬車門上方的到站顯示器。</p>
+  <div class="pctl">
+    <label class="hsel"><span data-t="pLineL">路線</span><select id="pLine"></select></label>
+    <label class="hsel"><span data-t="pSvcL">運行</span><select id="pSvc"></select></label>
+    <label class="hsel"><span data-t="pStL">停靠站</span><select id="pSt"></select></label>
+  </div>
+  <div id="pScreen" role="img"><canvas id="pLed"></canvas><div id="pLcd" hidden></div></div>
+  <div class="hctl">
+    <button type="button" id="pBack" data-t="pBackL">‹</button>
+    <button type="button" id="pPlay" aria-label="播放">▶</button>
+    <button type="button" id="pFwd" data-t="pFwdL">›</button>
+    <span id="pWhere" aria-live="polite"></span>
+  </div>
+  <div class="hctl">
+    <div class="seg" id="pStyle"><button type="button" data-v="led" data-t="pLed">傳統 LED</button><button type="button" data-v="lcd" data-t="pLcdL">現代液晶</button></div>
+    <div class="seg" id="pLang"><button type="button" data-v="auto" data-t="pAuto">中英輪流</button><button type="button" data-v="zh">中文</button><button type="button" data-v="en">English</button></div>
+  </div>
+  <p id="pNote"></p>
+</section>
 </main>
 
 <style>
@@ -377,7 +426,7 @@ const ink = h => light(h) ? '#14213d' : '#fff';
 let lang = 'zh';
 try { lang = localStorage.getItem('lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en'); } catch (e) {}
 const T = {
-  zh: {title: '礦車實驗 路網', navRoute: '轉乘查詢', navLines: '路線圖', navStations: '車站索引', navHistory: '路網發展',
+  zh: {title: '礦車實驗 路網', navRoute: '轉乘查詢', navLines: '路線圖', navStations: '車站索引', navHistory: '路網發展', navPids: 'PIDS', pidsH: 'PIDS 車廂到站顯示', pidsSub: '模擬車門上方的到站顯示器。選路線、運行和停靠站，可以一站一站走，也可以自動播放；畫面每 3 秒切換語言，到轉乘站會多一頁轉乘資訊。', pLineL: '路線', pSvcL: '運行', pStL: '停靠站', pBackL: '‹', pFwdL: '›', pBackA: '上一步', pFwdA: '下一步', pLed: '傳統 LED', pLcdL: '現代液晶', pAuto: '中英輪流', pAt: s => `停在 ${s}`, pRun: (a, b) => `${a} → ${b} 行駛中`, pAutoNote: '這條線還沒寫進營運表，先自動產生兩個方向的普通車。',
     histH: '路網發展', histSub: '依通車順序，看路網一期一期長出來。可以拖曳、縮放地圖。', hGhost: '顯示未通車路線', hEmpty: '還沒有通車順序資料。',
     hStage: n => `第 ${n} 期路網`, hOf: n => `／共 ${n} 期`, hAll: '全線通車', hTotal: (a, b) => `累計 <b>${a}</b> 條路線・<b>${b}</b> 站`, hPlayL: '播放', hPause: '暫停', hStyleL: '樣式', hModeL: '播放方式', hModeSeq: '逐條通車', hModeAll: '同期同時', hLabelsL: '顯示站名', hLegendL: '顯示圖例', hDescL: '顯示說明',
     hVid: '匯出影片', hVidNote: '影片會用目前的樣式、播放方式、速度、語言和顯示開關。', hVidSize: '尺寸', hVidLand: '橫式 1920×1080', hVidPort: '直式 1080×1920', hVidSq: '方形 1080×1080',
@@ -401,7 +450,7 @@ const T = {
     pickFrom: '選擇起點', pickTo: '選擇終點', tabSearch: '搜尋站名', tabMap: '路網圖', shq: '站名、英文名或路線代號',
     found: n => `找到 ${n} 站`, all: n => `全部 ${n} 站，依轉乘數排序`, mapHint: '拖曳移動・滾輪或雙指縮放・點車站選取',
     setFrom: '設為起點', setTo: '設為終點', mkFrom: '起', mkTo: '迄', auto: ''},
-  en: {title: 'Minecart Lab Rail Network', navRoute: 'Route', navLines: 'Lines', navStations: 'Stations', navHistory: 'History',
+  en: {title: 'Minecart Lab Rail Network', navRoute: 'Route', navLines: 'Lines', navStations: 'Stations', navHistory: 'History', navPids: 'PIDS', pidsH: 'PIDS on-board display', pidsSub: 'A mock-up of the display above the train doors. Pick a line, a service and a stop, then step through or press play. The screen switches language every 3 seconds and adds a transfer page at interchange stations.', pLineL: 'Line', pSvcL: 'Service', pStL: 'Stop', pBackL: '‹', pFwdL: '›', pBackA: 'Step back', pFwdA: 'Step forward', pLed: 'Classic LED', pLcdL: 'Modern LCD', pAuto: 'Alternate', pAt: s => `Stopped at ${s}`, pRun: (a, b) => `${a} → ${b}, running`, pAutoNote: 'This line is not in the service table yet, so a local train each way is generated for now.',
     histH: 'Network history', histSub: 'Watch the network grow, phase by phase. Drag or zoom the map.', hGhost: 'Show future lines', hEmpty: 'No opening order yet.',
     hStage: n => `Phase ${n}`, hOf: n => ` of ${n}`, hAll: 'Entire line', hTotal: (a, b) => `<b>${a}</b> lines · <b>${b}</b> stations so far`, hPlayL: 'Play', hPause: 'Pause', hStyleL: 'Style', hModeL: 'Playback', hModeSeq: 'One segment at a time', hModeAll: 'Whole phase at once', hLabelsL: 'Station names', hLegendL: 'Legend', hDescL: 'Background notes',
     hVid: 'Export video', hVidNote: 'The video uses the current style, playback, speed, language and display options.', hVidSize: 'Size', hVidLand: 'Landscape 1920×1080', hVidPort: 'Portrait 1080×1920', hVidSq: 'Square 1080×1080',
@@ -1865,6 +1914,219 @@ document.getElementById('hVidShare').addEventListener('click', async () => {
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 });
 
+/* ---------- PIDS 車廂到站顯示 ----------
+   運行來自營運表（D.services，用 update_network.py service 產生）；沒寫到的路線自動產生兩個方向的普通車。
+   畫面兩種風格：傳統全彩 LED（260×40 點，畫在 canvas）、現代液晶（中和新蘆線式，HTML）。
+   顯示語言與網站語言分開：輪流／中文／English。音譯站名在這裡不加 *。 */
+const P_TYPES = Object.assign({'普通': 'Local', '快車': 'Express', '區間': 'Short-turn', '直達': 'Non-stop', '急行': 'Rapid'}, (D.services || {}).types || {});
+const P_TXT = {
+  zh: {for: '往', loop: '環狀', prev: '上一站', next: '下一站', then: '再下站', now: '本站', term: '終點站', xfer: '轉乘', walk: '站外', cw: '順時針', ccw: '逆時針'},
+  en: {for: 'For', loop: 'Loop', prev: 'Prev', next: 'Next', then: 'Then', now: 'Now', term: 'Terminal', xfer: 'Transfer', walk: 'walk', cw: 'Clockwise', ccw: 'Counter-clockwise'}
+};
+const P_COLS = 260, P_ROWS = 40;
+const pNm = (s, lg) => lg === 'en' ? (D.stations[s]?.en || s) : s;
+const pLn = (id, lg) => lg === 'en' ? L[id].label_en : L[id].label;
+const pTy = (t, lg) => lg === 'en' ? (P_TYPES[t] || t) : t;
+const pRing = sv => L[sv.line].loop && sv.path[0] === sv.path[sv.path.length - 1];
+const pCW = path => { let a = 0; for (let i = 0; i + 1 < path.length; i++) { const p = hCtr(path[i]), q = hCtr(path[i + 1]); if (p && q) a += p[0] * q[1] - q[0] * p[1]; } return a > 0; };   // 螢幕座標 y 朝下：正值是順時針
+function pDefaults(l) {                                          // 沒有營運表時：兩個方向的普通車
+  const mk = path => ({line: l.id, type: '普通', path, auto: true});
+  if (l.loop) { const r = [...l.stations, l.stations[0]]; return [mk(r), mk([...r].reverse())]; }
+  const out = [mk(l.stations), mk([...l.stations].reverse())];
+  for (const b of l.branches) {                                  // 支線：從支線末端直通主線較遠的一端
+    const j = l.stations.includes(b[0]) ? 0 : b.length - 1, jn = b[j], tip = j ? b : [...b].reverse();
+    const i = l.stations.indexOf(jn), main = i < l.stations.length / 2 ? l.stations.slice(i) : l.stations.slice(0, i + 1).reverse();
+    const p = [...tip, ...main.slice(1)]; out.push(mk(p), mk([...p].reverse()));
+  }
+  return out;
+}
+const P_SVC = {};
+D.lines.forEach(l => { const own = ((D.services || {}).list || []).filter(x => x.line === l.id); P_SVC[l.id] = own.length ? own : pDefaults(l); });
+const pStops = sv => { const s = sv.stops || sv.path; return pRing(sv) ? s.slice(0, -1) : s; };
+const pDest = (sv, lg) => pRing(sv) ? P_TXT[lg][pCW(sv.path) ? 'cw' : 'ccw'] : pNm(sv.path[sv.path.length - 1], lg);
+const px = {line: D.lines[0].id, svc: 0, step: 0, page: 0, style: 'led', lmode: 'auto', playing: false, timer: 0, anim: 0, built: false};
+try { Object.assign(px, JSON.parse(localStorage.getItem('pids') || '{}')); px.playing = false; } catch (e) {}
+const pSave = () => { try { localStorage.setItem('pids', JSON.stringify({line: px.line, svc: px.svc, style: px.style, lmode: px.lmode})); } catch (e) {} };
+function pState() {                                              // 目前這一步：到站（偶數）或行駛中（奇數）
+  const sv = P_SVC[px.line][px.svc], st = pStops(sv), n = st.length, ring = pRing(sv);
+  const get = i => ring ? st[((i % n) + n) % n] : (i >= 0 && i < n ? st[i] : null);
+  const k = Math.floor(px.step / 2), run = px.step % 2 === 1;
+  const trio = run ? [get(k), get(k + 1), get(k + 2)] : [get(k - 1), get(k), get(k + 1)];
+  const here = run ? null : get(k);
+  const xf = here ? [...(at[here] || []).filter(o => o !== sv.line).map(o => ({o})), ...(walk[here] || []).flatMap(w => (at[w] || []).filter(o => o !== sv.line).map(o => ({o, w: true})))] : [];
+  return {sv, st, ring, run, trio, here, xf, maxStep: ring ? Infinity : 2 * n - 2};
+}
+function pPages(S) {                                             // 輪播頁：[語言, 頁]；到站有轉乘時多一頁轉乘
+  const langs = px.lmode === 'auto' ? ['zh', 'en'] : [px.lmode], pg = S.xf.length ? [0, 1] : [0];
+  return pg.flatMap(p => langs.map(lg => [lg, p]));
+}
+/* --- 傳統全彩 LED --- */
+const pMc = document.createElement('canvas').getContext('2d');
+const pMeas = (t, s) => { pMc.font = `${s}px sans-serif`; return Math.ceil(pMc.measureText(t).width); };
+const pLed = c => { const n = parseInt(c.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, m = Math.max(r, g, b); return m < 70 ? '#e8e8e8' : m < 150 ? `rgb(${(r + 255) >> 1},${(g + 255) >> 1},${(b + 255) >> 1})` : c; };   // 太暗的線色在 LED 上看不見：黑色（高鐵）改白，其他往白色拉
+let pMask = false;                                               // 第二次用純白畫，決定哪些點亮；顏色取第一次的
+const pc = c => pMask ? '#fff' : c;
+const P_C = {label: '#7fb6d6', dest: '#ffffff', type: '#ff4040', dim: '#b9c6d2', big: '#ffffff'};
+function pPut(o, t, x, y, size, min, w, color, align = 'left', now = 0) {   // 放不下先縮字，再放不下就在框內捲動
+  let s = size; while (s > min && pMeas(t, s) > w) s--;
+  const tw = pMeas(t, s); o.font = `${s}px sans-serif`; o.fillStyle = pc(color);
+  if (tw <= w) { o.fillText(t, align === 'center' ? x + (w - tw) / 2 : x, y); return false; }
+  const span = tw + 24, off = (now / 40) % span;                // 每秒 25 點
+  o.save(); o.beginPath(); o.rect(x, 0, w, P_ROWS); o.clip(); o.fillText(t, x - off, y); o.fillText(t, x - off + span, y); o.restore();
+  return true;
+}
+function pLedFrame(o, S, lg, page, now) {
+  const T = P_TXT[lg], l = L[S.sv.line], lc = pLed(l.color), zh = lg === 'zh';
+  o.fillStyle = '#000'; o.fillRect(0, 0, P_COLS, P_ROWS); o.textBaseline = 'top';
+  let mv = false;
+  o.fillStyle = pc(lc); o.fillRect(0, 0, 2, P_ROWS);
+  const head = S.ring ? T.loop : T.for;
+  if (zh) {
+    mv |= pPut(o, head, 4, 4, 11, 11, 22, P_C.label);
+    const hw = Math.min(22, pMeas(head, 11)) + 3;
+    mv |= pPut(o, pDest(S.sv, lg), 4 + hw, 2, 14, 10, 62 - hw, P_C.dest, 'left', now);
+    mv |= pPut(o, pTy(S.sv.type, lg), 4, 22, 14, 10, 28, P_C.type, 'left', now);
+    mv |= pPut(o, pLn(l.id, lg), 34, 23, 12, 9, 32, lc, 'left', now);
+  } else {
+    mv |= pPut(o, head, 4, 3, 10, 10, 20, P_C.label);
+    mv |= pPut(o, pDest(S.sv, lg), 4 + pMeas(head, 10) + 3, 2, 12, 9, 58 - pMeas(head, 10), P_C.dest, 'left', now);
+    mv |= pPut(o, pTy(S.sv.type, lg), 4, 15, 11, 9, 62, P_C.type, 'left', now);
+    mv |= pPut(o, pLn(l.id, lg), 4, 28, 10, 9, 62, lc, 'left', now);
+  }
+  o.fillStyle = pMask ? '#000' : '#3a3f47'; o.fillRect(68, 3, 1, P_ROWS - 6);
+  const X = 71, W = P_COLS - X - 1;
+  if (page === 1) {
+    pPut(o, T.xfer, X, 2, zh ? 12 : 10, 9, W, P_C.label);
+    const items = S.xf.map(x => [pLn(x.o, lg) + (x.w ? (zh ? '（站外）' : ` (${T.walk})`) : ''), pLed(L[x.o].color)]);
+    const fits = s => items.reduce((a, [t]) => a + pMeas(t, s) + 8, -8) <= W;
+    let s = zh ? 13 : 11; while (s > 9 && !fits(s)) s--;
+    if (fits(s)) { let x = X; items.forEach(([t, c]) => { o.font = `${s}px sans-serif`; o.fillStyle = pc(c); o.fillText(t, x, 20); x += pMeas(t, s) + 8; }); }
+    else {                                                        // 兩行
+      s = zh ? 11 : 9; let x = X, y = 15;
+      items.forEach(([t, c]) => { const w = pMeas(t, s); if (x + w > X + W && x > X) { x = X; y += 13; } if (y > 28) return; o.font = `${s}px sans-serif`; o.fillStyle = pc(c); o.fillText(t, x, y); x += w + 7; });
+    }
+    return mv;
+  }
+  const lab = S.run ? [T.prev, T.next, T.then] : [T.prev, T.now, T.next];
+  const ws = [44, 64, 44], gap = 18; let x = X + (W - (ws[0] + ws[1] + ws[2] + 2 * gap)) / 2;
+  S.trio.forEach((s, k) => {
+    const big = k === 1, end = !s && k > 0;
+    if (s || end) pPut(o, lab[k], x, 1, zh ? 11 : 10, 8, ws[k], P_C.label, 'center');
+    const name = s ? pNm(s, lg) : end ? T.term : '';
+    if (name) mv |= pPut(o, name, x, big ? (zh ? 15 : 17) : 21, big ? (zh ? 20 : 17) : (zh ? 13 : 10), big ? (zh ? 14 : 11) : (zh ? 11 : 9), ws[k], end ? P_C.label : big ? P_C.big : P_C.dim, 'center', now);
+    x += ws[k];
+    if (k < 2 && s && (S.trio[k + 1] || k === 0)) { o.font = '10px sans-serif'; o.fillStyle = pc(lc); o.fillText('▶', x + 4, 22); }
+    x += k < 2 ? gap : 0;
+  });
+  return mv;
+}
+const pOff = document.createElement('canvas'); pOff.width = P_COLS; pOff.height = P_ROWS;
+const pOffM = document.createElement('canvas'); pOffM.width = P_COLS; pOffM.height = P_ROWS;
+let pBase = null, pBaseKey = '';
+function pLedDraw(S, lg, page, now) {
+  const cv = document.getElementById('pLed'), o = pOff.getContext('2d', {willReadFrequently: true});
+  const mv = pLedFrame(o, S, lg, page, now), d = o.getImageData(0, 0, P_COLS, P_ROWS).data;
+  const om = pOffM.getContext('2d', {willReadFrequently: true}); pMask = true; pLedFrame(om, S, lg, page, now); pMask = false;
+  const dm = om.getImageData(0, 0, P_COLS, P_ROWS).data;
+  const cssW = cv.parentElement.clientWidth, P = cssW / P_COLS, cssH = Math.round(P_ROWS * P), dpr = devicePixelRatio || 1, r = P * 0.36;
+  const key = `${cssW}x${dpr}`;
+  if (key !== pBaseKey) {                                        // 熄滅的點只畫一次
+    pBaseKey = key; cv.style.height = cssH + 'px'; cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    pBase = document.createElement('canvas'); pBase.width = cv.width; pBase.height = cv.height;
+    const b = pBase.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0); b.fillStyle = '#050505'; b.fillRect(0, 0, cssW, cssH); b.fillStyle = '#1b1e23';
+    for (let y = 0; y < P_ROWS; y++) for (let x = 0; x < P_COLS; x++) { b.beginPath(); b.arc(x * P + P / 2, y * P + P / 2, r, 0, 7); b.fill(); }
+  }
+  const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(pBase, 0, 0); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let y = 0; y < P_ROWS; y++) for (let x = 0; x < P_COLS; x++) {
+    const q = (y * P_COLS + x) * 4, m = Math.max(d[q], d[q + 1], d[q + 2]);
+    if (dm[q] < 96 || m < 8) continue;                           // 筆畫蓋住超過約 4 成才亮
+    const k = 255 / m; c.fillStyle = `rgb(${d[q] * k | 0},${d[q + 1] * k | 0},${d[q + 2] * k | 0})`;
+    c.beginPath(); c.arc(x * P + P / 2, y * P + P / 2, r, 0, 7); c.fill();
+  }
+  return mv;
+}
+/* --- 現代液晶（中和新蘆線式，左側 D1：車種獨立一行、路線色外框） --- */
+function pLcdHtml(S, lg, page) {
+  const T = P_TXT[lg], o2 = lg === 'zh' ? 'en' : 'zh', l = L[S.sv.line];
+  const left = `<div class="pl-l"><small>${esc(S.ring ? T.loop : T.for)}</small><b class="pfit">${esc(pDest(S.sv, lg))}</b>
+    <span class="pl-ln"><i style="background:${l.color};color:${ink(l.color)}">${esc(l.code)}</i>${esc(pLn(l.id, lg))}</span>
+    <span class="pl-ty" style="--c:${l.system === 'hsr' ? '#fff' : l.color}">${esc(pTy(S.sv.type, lg))}</span></div>`;
+  let right;
+  if (page === 1) right = `<div class="pl-x"><small>${esc(T.xfer)}</small><div>${S.xf.map(x => `<span><i style="background:${L[x.o].color};color:${ink(L[x.o].color)}">${esc(L[x.o].code)}</i>${esc(pLn(x.o, lg))}${x.w ? `<em>${esc(lg === 'zh' ? '站外' : 'walk')}</em>` : ''}</span>`).join('')}</div></div>`;
+  else {
+    const lab = S.run ? [T.prev, T.next, T.then] : [T.prev, T.now, T.next];
+    const blk = k => { const s = S.trio[k], end = !s && k > 0; return `<div class="pl-b${k === 1 ? ' big' : ''}">${s || end ? `<small>${esc(lab[k])}</small><b class="pfit">${esc(s ? pNm(s, lg) : T.term)}</b><span>${s ? esc(pNm(s, o2)) : ''}</span>` : ''}</div>`; };
+    const ar = k => S.trio[k] && (S.trio[k + 1] || k === 0) ? `<i class="pl-ar" aria-hidden="true">➔</i>` : '<i class="pl-ar off"></i>';
+    right = `<div class="pl-r">${blk(0)}${ar(0)}${blk(1)}${ar(1)}${blk(2)}</div>`;
+  }
+  return `<div class="pl" style="--lc:${l.color}">${left}${right}</div>`;
+}
+function pFit(root) { root.querySelectorAll('.pfit').forEach(el => { let s = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth + 1 && s > 11) { s -= 1; el.style.fontSize = s + 'px'; } }); }
+/* --- 介面 --- */
+function pRender(now = performance.now()) {
+  if (!px.built) return;
+  const S = pState(), pages = pPages(S), [lg, page] = pages[px.page % pages.length];
+  const led = document.getElementById('pLed'), lcd = document.getElementById('pLcd');
+  led.hidden = px.style !== 'led'; lcd.hidden = px.style !== 'lcd';
+  let mv = false;
+  if (px.style === 'led') mv = pLedDraw(S, lg, page, now);
+  else { lcd.innerHTML = pLcdHtml(S, lg, page); pFit(lcd); }
+  const where = S.run ? t('pRun', pNm(S.trio[0], lang), pNm(S.trio[1], lang)) : t('pAt', pNm(S.here, lang));
+  document.getElementById('pWhere').textContent = where;
+  document.getElementById('pScreen').setAttribute('aria-label', `${t('pidsH')}：${pTy(S.sv.type, lang)} ${pDest(S.sv, lang)}，${where}`);
+  document.getElementById('pBack').disabled = !S.ring && px.step <= 0;
+  document.getElementById('pFwd').disabled = !S.ring && px.step >= S.maxStep;
+  cancelAnimationFrame(px.anim);
+  if (mv && px.style === 'led' && !RM.matches) px.anim = requestAnimationFrame(pRender);   // 有字在捲動才持續重畫
+}
+function pFill() {                                               // 下拉選單
+  const ls = document.getElementById('pLine'), ss = document.getElementById('pSvc'), st = document.getElementById('pSt');
+  ls.innerHTML = D.lines.map(l => `<option value="${l.id}">${esc(l.code)}｜${esc(lname(l.id))}</option>`).join(''); ls.value = px.line;
+  const list = P_SVC[px.line]; if (px.svc >= list.length) px.svc = 0;
+  ss.innerHTML = list.map((sv, i) => `<option value="${i}">${esc(pTy(sv.type, lang))}　${esc(pRing(sv) ? pDest(sv, lang) : `${pNm(sv.path[0], lang)} → ${pNm(sv.path[sv.path.length - 1], lang)}`)}</option>`).join(''); ss.value = px.svc;
+  st.innerHTML = pStops(list[px.svc]).map((s, i) => `<option value="${i}">${esc(pNm(s, lang))}</option>`).join('');
+  pSync();
+  document.getElementById('pBack').setAttribute('aria-label', t('pBackA')); document.getElementById('pFwd').setAttribute('aria-label', t('pFwdA'));
+  document.getElementById('pNote').textContent = list[0].auto ? t('pAutoNote') : '';
+  document.querySelectorAll('#pStyle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === px.style));
+  document.querySelectorAll('#pLang button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === px.lmode));
+}
+function pSync() { const S = pState(), n = S.st.length; document.getElementById('pSt').value = String(((Math.floor(px.step / 2) % n) + n) % n); }
+function pGo(d) {
+  const S = pState(); px.step = S.ring ? px.step + d : Math.max(0, Math.min(S.maxStep, px.step + d));
+  px.page = 0; pSync(); pRender(); pArm();
+}
+function pArm() {                                                // 換頁計時：每 3 秒換語言／轉乘頁；自動播放時一輪播完就往前一步
+  clearTimeout(px.timer);
+  if (!document.getElementById('pids').classList.contains('on')) return;
+  px.timer = setTimeout(() => {
+    const S = pState(), n = pPages(S).length; px.page++;
+    if (px.playing && px.page >= n) {
+      if (!S.ring && px.step >= S.maxStep) { px.step = 0; }      // 到終點就從頭再跑
+      else px.step++;
+      px.page = 0; pSync();
+    }
+    pRender(); pArm();
+  }, 3000);
+}
+function pPlay(on) { px.playing = on; const b = document.getElementById('pPlay'); b.textContent = on ? '❚❚' : '▶'; b.setAttribute('aria-label', t(on ? 'hPause' : 'hPlayL')); pArm(); }
+function pEnter() {
+  if (!px.built) {
+    px.built = true;
+    document.getElementById('pLine').addEventListener('change', e => { px.line = e.target.value; px.svc = 0; px.step = 0; px.page = 0; pSave(); pFill(); pRender(); pArm(); });
+    document.getElementById('pSvc').addEventListener('change', e => { px.svc = +e.target.value; px.step = 0; px.page = 0; pSave(); pFill(); pRender(); pArm(); });
+    document.getElementById('pSt').addEventListener('change', e => { px.step = 2 * +e.target.value; px.page = 0; pRender(); pArm(); });
+    document.getElementById('pBack').addEventListener('click', () => pGo(-1));
+    document.getElementById('pFwd').addEventListener('click', () => pGo(1));
+    document.getElementById('pPlay').addEventListener('click', () => pPlay(!px.playing));
+    document.getElementById('pStyle').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; px.style = b.dataset.v; pSave(); pFill(); pRender(); });
+    document.getElementById('pLang').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; px.lmode = b.dataset.v; px.page = 0; pSave(); pFill(); pRender(); pArm(); });
+  }
+  if (!L[px.line]) px.line = D.lines[0].id;
+  pFill(); pPlay(px.playing); pBaseKey = ''; pRender();
+}
+function pLeave() { clearTimeout(px.timer); cancelAnimationFrame(px.anim); }
+
 /* ---------- language & views ---------- */
 function applyLang() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant';
@@ -1876,18 +2138,19 @@ function applyLang() {
   document.getElementById('stats').textContent = t('stats', D.lines.length, names.length, names.filter(isX).length);
   document.getElementById('foot').textContent = t('foot', `${D.source} ${D.updated || ''}`.trim());
   document.getElementById('routeNote').textContent = t(useDist ? 'routeNoteDist' : 'routeNote');
-  mapBuilt = false; hOpts(); edUi(); lgrid(); table(); paintSel(); route(); show();
+  mapBuilt = false; hOpts(); edUi(); if (px.built) pFill(); lgrid(); table(); paintSel(); route(); show();
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'en' ? 'zh' : 'en'; try { localStorage.setItem('lang', lang); } catch (e) {} applyLang(); });
 function show() {
-  const h = location.hash.slice(1) || 'route', view = L[h] ? 'lines' : ['route', 'lines', 'stations', 'history'].includes(h) ? h : 'route';
+  const h = location.hash.slice(1) || 'route', view = L[h] ? 'lines' : ['route', 'lines', 'stations', 'history', 'pids'].includes(h) ? h : 'route';
   document.querySelectorAll('main>section').forEach(s => s.classList.toggle('on', s.id === view));
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + view ? 'page' : 'false'));
   if (view === 'lines') board(L[h] ? h : cur);
   if (view === 'history') hEnter(); else hPause();
+  if (view === 'pids') pEnter(); else pLeave();
 }
 addEventListener('hashchange', show);
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (document.getElementById('lines').classList.contains('on')) board(cur); if (mapBuilt && !sheet.hidden) apply(); if (hx.built && document.getElementById('history').classList.contains('on')) hApply(); }, 150); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (document.getElementById('lines').classList.contains('on')) board(cur); if (mapBuilt && !sheet.hidden) apply(); if (hx.built && document.getElementById('history').classList.contains('on')) hApply(); if (document.getElementById('pids').classList.contains('on')) { pBaseKey = ''; pRender(); } }, 150); });
 applyLang();
 }
 </script>
