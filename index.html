@@ -288,7 +288,9 @@ td.n small{display:block;font-weight:400;color:var(--mute);font-size:12px}
 .pl small{font-size:12px;color:#9fb3c8;display:block;line-height:1.3}
 .pl-l{background:#000;width:178px;flex:none;padding:10px 12px;display:flex;flex-direction:column;gap:5px;justify-content:center;min-width:0}
 .pl-l>b{font-size:22px;font-weight:700;white-space:nowrap;overflow:hidden;line-height:1.2}
-.pl-ln{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;overflow:hidden}
+.pl-ln{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;min-width:0}
+.pl-ln i{flex:none}
+.pl-ln span{min-width:0;overflow:hidden}
 .pl i{font-style:normal;border-radius:3px;padding:0 5px;font-weight:700;font-size:12px}
 .pl-ty{align-self:flex-start;border:1.5px solid var(--c);color:var(--c);border-radius:3px;padding:0 8px;font-size:13px;font-weight:700;white-space:nowrap}
 .pl-r{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 12px;min-width:0}
@@ -2054,10 +2056,10 @@ function pLedDraw(S, lg, page, now) {
 function pLcdHtml(S, lg, page) {
   const T = P_TXT[lg], o2 = lg === 'zh' ? 'en' : 'zh', l = L[S.sv.line];
   const left = `<div class="pl-l"><small>${esc(S.ring ? T.loop : T.for)}</small><b class="pfit">${esc(pDest(S.sv, lg))}</b>
-    <span class="pl-ln"><i style="background:${l.color};color:${ink(l.color)}">${esc(l.code)}</i>${esc(pLn(l.id, lg))}</span>
+    <span class="pl-ln"><i style="${pChip(l.color)}">${esc(l.code)}</i><span class="pfit">${esc(pLn(l.id, lg))}</span></span>
     <span class="pl-ty" style="--c:${l.system === 'hsr' ? '#fff' : l.color}">${esc(pTy(S.sv.type, lg))}</span></div>`;
   let right;
-  if (page === 1) right = `<div class="pl-x"><small>${esc(T.xfer)}</small><div>${S.xf.map(x => `<span><i style="background:${L[x.o].color};color:${ink(L[x.o].color)}">${esc(L[x.o].code)}</i>${esc(pLn(x.o, lg))}${x.w ? `<em>${esc(lg === 'zh' ? '站外' : 'walk')}</em>` : ''}</span>`).join('')}</div></div>`;
+  if (page === 1) right = `<div class="pl-x"><small>${esc(T.xfer)}</small><div>${S.xf.map(x => `<span><i style="${pChip(L[x.o].color)}">${esc(L[x.o].code)}</i>${esc(pLn(x.o, lg))}${x.w ? `<em>${esc(lg === 'zh' ? '站外' : 'walk')}</em>` : ''}</span>`).join('')}</div></div>`;
   else {
     const lab = S.run ? [T.prev, T.next, T.then] : [T.prev, T.now, T.next];
     const blk = k => { const s = S.trio[k], end = !s && k > 0; return `<div class="pl-b${k === 1 ? ' big' : ''}">${s || end ? `<small>${esc(lab[k])}</small><b class="pfit">${esc(s ? pNm(s, lg) : T.term)}</b><span>${s ? esc(pNm(s, o2)) : ''}</span>` : ''}</div>`; };
@@ -2066,6 +2068,8 @@ function pLcdHtml(S, lg, page) {
   }
   return `<div class="pl" style="--lc:${l.color}">${left}${right}</div>`;
 }
+const pDark = c => { const n = parseInt(c.slice(1), 16); return Math.max(n >> 16, n >> 8 & 255, n & 255) < 70; };   // 黑色方框在黑底看不見：加白框
+const pChip = c => `background:${c};color:${ink(c)}${pDark(c) ? ';box-shadow:0 0 0 1.5px #cfd8e3 inset' : ''}`;
 function pFit(root) { root.querySelectorAll('.pfit').forEach(el => { let s = parseFloat(getComputedStyle(el).fontSize); while (el.scrollWidth > el.clientWidth + 1 && s > 11) { s -= 1; el.style.fontSize = s + 'px'; } }); }
 /* --- 介面 --- */
 function pRender(now = performance.now()) {
